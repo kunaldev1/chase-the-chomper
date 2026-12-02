@@ -48,10 +48,16 @@ export function saveBestScore(score: number): void {
 }
 
 export function loadSettings(): GameSettings {
-  if (typeof window === "undefined") return { soundEnabled: true, volume: 0.75 };
+  const defaults: GameSettings = {
+    soundEnabled: true,
+    volume: 0.75,
+    reduceShake: false,
+    reduceJumpscare: false,
+  };
+  if (typeof window === "undefined") return defaults;
   try {
     const raw = window.localStorage.getItem(STORAGE_SETTINGS_KEY);
-    if (!raw) return { soundEnabled: true, volume: 0.75 };
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     return {
       soundEnabled: typeof parsed.soundEnabled === "boolean" ? parsed.soundEnabled : true,
@@ -59,9 +65,12 @@ export function loadSettings(): GameSettings {
         typeof parsed.volume === "number" && parsed.volume >= 0 && parsed.volume <= 1
           ? parsed.volume
           : 0.75,
+      reduceShake: typeof parsed.reduceShake === "boolean" ? parsed.reduceShake : false,
+      reduceJumpscare:
+        typeof parsed.reduceJumpscare === "boolean" ? parsed.reduceJumpscare : false,
     };
   } catch {
-    return { soundEnabled: true, volume: 0.75 };
+    return defaults;
   }
 }
 
@@ -113,6 +122,7 @@ export class MonsterChaseEngine {
     repellent: 0,
     magnet: 0,
     multiplier: 0,
+    speedBoost: 0,
   };
 
   // Track recycling & world entities
@@ -176,7 +186,7 @@ export class MonsterChaseEngine {
 
     this.cameraShake = 0;
     this.hitFlash = 0;
-    this.powerups = { invincibility: 0, repellent: 0, magnet: 0, multiplier: 0 };
+    this.powerups = { invincibility: 0, repellent: 0, magnet: 0, multiplier: 0, speedBoost: 0 };
 
     this.trackOffset = 0;
     this.obstacles = [];
@@ -249,11 +259,14 @@ export class MonsterChaseEngine {
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
     const events: SimEvents = {
       jumped: false,
+      landed: false,
       slid: false,
       laneChanged: false,
+      footstep: false,
       coinCollected: 0,
       powerupCollected: null,
       hitObstacle: false,
+      shieldAbsorbed: false,
       captured: false,
       nearMiss: false,
     };
@@ -647,10 +660,14 @@ export class MonsterChaseEngine {
       score: Math.floor(this.score),
       bestScore: Math.floor(this.bestScore),
       distance: Math.floor(this.distance),
+      survivalTime: this.elapsed,
       coins: this.coins,
+      obstaclesAvoided: this.cleanStreak,
       speed: Math.round(this.speed * 10) / 10,
       monsterDistance: Math.round(this.monsterDistance),
       monsterThreat: getMonsterThreat(this.monsterDistance),
+      mistakeStreak: this.recentHits,
+      shieldCharges: 0,
       powerups: { ...this.powerups },
       streak: this.cleanStreak,
       hitFlash: this.hitFlash,
@@ -658,6 +675,7 @@ export class MonsterChaseEngine {
         this.phase === "capturing"
           ? Math.min(1, this.captureTimer / GAME_CONFIG.CAPTURE_DURATION)
           : 0,
+      captureVariant: "bridgeThrow",
     };
   }
 }

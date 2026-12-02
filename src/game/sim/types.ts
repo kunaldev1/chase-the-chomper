@@ -11,9 +11,11 @@ export type ObstacleKind =
   | "moving"
   | "fire";
 
-export type PowerupKind = "invincibility" | "repellent" | "magnet" | "multiplier";
+export type PowerupKind = "invincibility" | "repellent" | "magnet" | "multiplier" | "speedBoost";
 
 export type MonsterThreat = "safe" | "warning" | "critical";
+
+export type CaptureVariant = "bridgeThrow" | "shadowDevour";
 
 export interface ObstacleEntity {
   id: number;
@@ -52,11 +54,52 @@ export interface ActivePowerups {
   repellent: number;
   magnet: number;
   multiplier: number;
+  speedBoost: number;
 }
 
 export interface GameSettings {
   soundEnabled: boolean;
   volume: number;
+  reduceShake: boolean;
+  reduceJumpscare: boolean;
+}
+
+export type UpgradeKind =
+  | "magnetDuration"
+  | "shieldDuration"
+  | "coinBonus"
+  | "monsterRecovery"
+  | "extraShield";
+
+export interface PersonalRecords {
+  highestScore: number;
+  longestDistance: number;
+  bestSurvivalTime: number;
+  mostCoinsInRun: number;
+  totalRuns: number;
+  lifetimeCoins: number;
+  totalObstaclesAvoided: number;
+}
+
+export interface PlayerProfile {
+  schemaVersion: number;
+  totalCoins: number;
+  records: PersonalRecords;
+  consumables: Record<PowerupKind, number>;
+  upgrades: Record<UpgradeKind, number>;
+  ownedPlayerCosmetics: string[];
+  ownedMonsterCosmetics: string[];
+  equippedPlayerCosmetic: string;
+  equippedMonsterCosmetic: string;
+}
+
+export interface RunSummary {
+  score: number;
+  distance: number;
+  survivalTime: number;
+  runCoins: number;
+  obstaclesAvoided: number;
+  isNewBestScore: boolean;
 }
 
 export interface HudSnapshot {
@@ -64,23 +107,31 @@ export interface HudSnapshot {
   score: number;
   bestScore: number;
   distance: number;
+  survivalTime: number;
   coins: number;
+  obstaclesAvoided: number;
   speed: number;
   monsterDistance: number;
   monsterThreat: MonsterThreat;
+  mistakeStreak: number;
+  shieldCharges: number;
   powerups: ActivePowerups;
   streak: number;
   hitFlash: number;
   captureProgress: number;
+  captureVariant: CaptureVariant;
 }
 
 export interface SimEvents {
   jumped: boolean;
+  landed: boolean;
   slid: boolean;
   laneChanged: boolean;
+  footstep: boolean;
   coinCollected: number;
   powerupCollected: PowerupKind | null;
   hitObstacle: boolean;
+  shieldAbsorbed: boolean;
   captured: boolean;
   nearMiss: boolean;
 }
@@ -108,8 +159,9 @@ export const GAME_CONFIG = {
     repellent: 7.5,
     magnet: 8.5,
     multiplier: 10,
+    speedBoost: 5.5,
   },
   SPAWN_AHEAD_Z: -125,
   DESPAWN_BEHIND_Z: 18,
-  CAPTURE_DURATION: 1.45,
+  CAPTURE_DURATION: 1.75,
 } as const;

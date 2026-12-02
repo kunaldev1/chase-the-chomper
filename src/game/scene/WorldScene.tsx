@@ -21,6 +21,7 @@ const POWERUP_COLORS: Record<PowerupKind, string> = {
   repellent: "#34d399",
   magnet: "#38bdf8",
   multiplier: "#fb923c",
+  speedBoost: "#a855f7",
 };
 
 interface SceneContentProps {

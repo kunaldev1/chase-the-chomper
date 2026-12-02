@@ -31,6 +31,7 @@ const POWERUP_META: Record<PowerupKind, { label: string; icon: typeof Shield }> 
   repellent: { label: "Repel", icon: Flame },
   magnet: { label: "Magnet", icon: Magnet },
   multiplier: { label: "2x Score", icon: Sparkles },
+  speedBoost: { label: "Speed", icon: Flame },
 };
 
 export function GameHUD({
