@@ -1,0 +1,663 @@
+import {
+  GAME_CONFIG,
+  type ActivePowerups,
+  type CoinEntity,
+  type GamePhase,
+  type GameSettings,
+  type HudSnapshot,
+  type LaneIndex,
+  type MonsterThreat,
+  type ObstacleEntity,
+  type ObstacleKind,
+  type PowerupEntity,
+  type PowerupKind,
+  type SimEvents,
+} from "./types";
+
+const STORAGE_BEST_KEY = "monster_chase_best_score_v1";
+const STORAGE_SETTINGS_KEY = "monster_chase_settings_v1";
+
+export function laneToX(lane: LaneIndex): number {
+  return lane * GAME_CONFIG.LANE_WIDTH;
+}
+
+export function getMonsterThreat(distance: number): MonsterThreat {
+  if (distance <= 28) return "critical";
+  if (distance <= 55) return "warning";
+  return "safe";
+}
+
+export function loadBestScore(): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_BEST_KEY);
+    const parsed = raw ? Number.parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveBestScore(score: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STORAGE_BEST_KEY, String(Math.floor(score)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadSettings(): GameSettings {
+  if (typeof window === "undefined") return { soundEnabled: true, volume: 0.75 };
+  try {
+    const raw = window.localStorage.getItem(STORAGE_SETTINGS_KEY);
+    if (!raw) return { soundEnabled: true, volume: 0.75 };
+    const parsed = JSON.parse(raw) as Partial<GameSettings>;
+    return {
+      soundEnabled: typeof parsed.soundEnabled === "boolean" ? parsed.soundEnabled : true,
+      volume:
+        typeof parsed.volume === "number" && parsed.volume >= 0 && parsed.volume <= 1
+          ? parsed.volume
+          : 0.75,
+    };
+  } catch {
+    return { soundEnabled: true, volume: 0.75 };
+  }
+}
+
+export function saveSettings(settings: GameSettings): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export class MonsterChaseEngine {
+  phase: GamePhase = "title";
+  elapsed = 0;
+  distance = 0;
+  score = 0;
+  bestScore = 0;
+  coins = 0;
+  speed: number = GAME_CONFIG.BASE_SPEED;
+
+  // Player state
+  targetLane: LaneIndex = 0;
+  playerX = 0;
+  playerY = 0;
+  playerVy = 0;
+  isJumping = false;
+  slideTimer = 0;
+  runCycle = 0;
+  stumbleTimer = 0;
+
+  // Monster pursuit state (0 = captured, 100 = far behind)
+  monsterDistance: number = GAME_CONFIG.MONSTER_START_DIST;
+  monsterTargetDistance: number = GAME_CONFIG.MONSTER_START_DIST;
+  monsterX = 0;
+  monsterRunCycle = 0;
+  recentHits = 0;
+  recentHitDecay = 0;
+  cleanStreak = 0;
+  captureTimer = 0;
+
+  // Visual feedback timers
+  cameraShake = 0;
+  hitFlash = 0;
+
+  // Active power-ups
+  powerups: ActivePowerups = {
+    invincibility: 0,
+    repellent: 0,
+    magnet: 0,
+    multiplier: 0,
+  };
+
+  // Track recycling & world entities
+  trackOffset = 0;
+  obstacles: ObstacleEntity[] = [];
+  coinEntities: CoinEntity[] = [];
+  powerupEntities: PowerupEntity[] = [];
+
+  private nextEntityId = 1;
+  private nextSpawnZ = -34;
+  private rowsSpawned = 0;
+  private rngState = 1337;
+
+  constructor(seed = 1337) {
+    this.rngState = seed >>> 0 || 1337;
+    this.bestScore = loadBestScore();
+  }
+
+  /** Deterministic-friendly PRNG for reproducible tests and varied runs */
+  private rand(): number {
+    let t = (this.rngState += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
+  private randInt(min: number, max: number): number {
+    return Math.floor(this.rand() * (max - min + 1)) + min;
+  }
+
+  startNewRun(seed?: number): void {
+    if (typeof seed === "number") {
+      this.rngState = seed >>> 0 || 1337;
+    } else {
+      this.rngState = (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0 || 1337;
+    }
+    this.phase = "playing";
+    this.elapsed = 0;
+    this.distance = 0;
+    this.score = 0;
+    this.coins = 0;
+    this.speed = GAME_CONFIG.BASE_SPEED;
+
+    this.targetLane = 0;
+    this.playerX = 0;
+    this.playerY = 0;
+    this.playerVy = 0;
+    this.isJumping = false;
+    this.slideTimer = 0;
+    this.runCycle = 0;
+    this.stumbleTimer = 0;
+
+    this.monsterDistance = GAME_CONFIG.MONSTER_START_DIST;
+    this.monsterTargetDistance = GAME_CONFIG.MONSTER_START_DIST;
+    this.monsterX = 0;
+    this.monsterRunCycle = 0;
+    this.recentHits = 0;
+    this.recentHitDecay = 0;
+    this.cleanStreak = 0;
+    this.captureTimer = 0;
+
+    this.cameraShake = 0;
+    this.hitFlash = 0;
+    this.powerups = { invincibility: 0, repellent: 0, magnet: 0, multiplier: 0 };
+
+    this.trackOffset = 0;
+    this.obstacles = [];
+    this.coinEntities = [];
+    this.powerupEntities = [];
+    this.nextEntityId = 1;
+    this.nextSpawnZ = -34;
+    this.rowsSpawned = 0;
+
+    this.fillAhead();
+  }
+
+  pause(): void {
+    if (this.phase === "playing") {
+      this.phase = "paused";
+    }
+  }
+
+  resume(): void {
+    if (this.phase === "paused") {
+      this.phase = "playing";
+    }
+  }
+
+  moveLeft(): boolean {
+    if (this.phase !== "playing") return false;
+    if (this.targetLane > -1) {
+      this.targetLane = (this.targetLane - 1) as LaneIndex;
+      return true;
+    }
+    return false;
+  }
+
+  moveRight(): boolean {
+    if (this.phase !== "playing") return false;
+    if (this.targetLane < 1) {
+      this.targetLane = (this.targetLane + 1) as LaneIndex;
+      return true;
+    }
+    return false;
+  }
+
+  jump(): boolean {
+    if (this.phase !== "playing") return false;
+    if (!this.isJumping && this.playerY <= 0.05) {
+      this.isJumping = true;
+      this.playerVy = GAME_CONFIG.JUMP_VELOCITY;
+      this.slideTimer = 0;
+      return true;
+    }
+    return false;
+  }
+
+  slide(): boolean {
+    if (this.phase !== "playing") return false;
+    if (this.isJumping && this.playerY > 0.15) {
+      // Fast-fall into slide
+      this.playerVy = Math.min(this.playerVy, GAME_CONFIG.FAST_FALL_VELOCITY);
+      this.slideTimer = GAME_CONFIG.SLIDE_DURATION;
+      return true;
+    }
+    if (this.slideTimer <= 0.1) {
+      this.slideTimer = GAME_CONFIG.SLIDE_DURATION;
+      return true;
+    }
+    return false;
+  }
+
+  step(rawDt: number): SimEvents {
+    const dt = Math.min(Math.max(rawDt, 0), 0.05);
+    const events: SimEvents = {
+      jumped: false,
+      slid: false,
+      laneChanged: false,
+      coinCollected: 0,
+      powerupCollected: null,
+      hitObstacle: false,
+      captured: false,
+      nearMiss: false,
+    };
+
+    if (this.phase === "title") {
+      // Gentle idle animation on title screen
+      this.runCycle += dt * 7;
+      this.monsterRunCycle += dt * 7.5;
+      this.trackOffset = (this.trackOffset + 8 * dt) % GAME_CONFIG.TRACK_SEGMENT_LENGTH;
+      return events;
+    }
+
+    if (this.phase === "paused" || this.phase === "gameover") {
+      return events;
+    }
+
+    if (this.phase === "capturing") {
+      this.captureTimer += dt;
+      this.monsterDistance = Math.max(0, this.monsterDistance - 40 * dt);
+      this.monsterX += (this.playerX - this.monsterX) * (1 - Math.exp(-12 * dt));
+      this.cameraShake = Math.max(this.cameraShake, 0.55);
+      this.hitFlash = Math.min(1, this.hitFlash + dt * 1.2);
+      if (this.captureTimer >= GAME_CONFIG.CAPTURE_DURATION) {
+        this.phase = "gameover";
+        if (this.score > this.bestScore) {
+          this.bestScore = Math.floor(this.score);
+          saveBestScore(this.bestScore);
+        }
+      }
+      return events;
+    }
+
+    // Playing phase
+    this.elapsed += dt;
+    const targetSpeed = Math.min(
+      GAME_CONFIG.MAX_SPEED,
+      GAME_CONFIG.BASE_SPEED + this.elapsed * GAME_CONFIG.SPEED_RAMP_PER_SEC,
+    );
+    const stumbleFactor = this.stumbleTimer > 0 ? 0.72 : 1;
+    this.speed = targetSpeed * stumbleFactor;
+    const dz = this.speed * dt;
+
+    this.distance += dz;
+    const mult = this.powerups.multiplier > 0 ? 2 : 1;
+    this.score += dz * 2.2 * mult;
+    if (this.score > this.bestScore) {
+      this.bestScore = Math.floor(this.score);
+    }
+
+    this.trackOffset = (this.trackOffset + dz) % GAME_CONFIG.TRACK_SEGMENT_LENGTH;
+    this.runCycle += dt * (this.speed * 0.62);
+    this.monsterRunCycle += dt * (this.speed * 0.68);
+
+    // Timers
+    if (this.stumbleTimer > 0) this.stumbleTimer = Math.max(0, this.stumbleTimer - dt);
+    if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 2.4);
+    if (this.cameraShake > 0) this.cameraShake = Math.max(0, this.cameraShake - dt * 2.6);
+    if (this.recentHitDecay > 0) {
+      this.recentHitDecay -= dt;
+      if (this.recentHitDecay <= 0) this.recentHits = 0;
+    }
+
+    // Power-up countdowns
+    const p = this.powerups;
+    if (p.invincibility > 0) p.invincibility = Math.max(0, p.invincibility - dt);
+    if (p.repellent > 0) p.repellent = Math.max(0, p.repellent - dt);
+    if (p.magnet > 0) p.magnet = Math.max(0, p.magnet - dt);
+    if (p.multiplier > 0) p.multiplier = Math.max(0, p.multiplier - dt);
+
+    // Player lane movement
+    const desiredX = laneToX(this.targetLane);
+    this.playerX += (desiredX - this.playerX) * (1 - Math.exp(-GAME_CONFIG.LANE_LERP_RATE * dt));
+
+    // Player vertical physics
+    if (this.isJumping || this.playerY > 0) {
+      this.playerY += this.playerVy * dt;
+      this.playerVy -= GAME_CONFIG.GRAVITY * dt;
+      if (this.playerY <= 0) {
+        this.playerY = 0;
+        this.playerVy = 0;
+        this.isJumping = false;
+      }
+    }
+    if (this.slideTimer > 0) {
+      this.slideTimer = Math.max(0, this.slideTimer - dt);
+    }
+
+    // Advance & recycle world entities
+    this.nextSpawnZ += dz;
+    for (const obs of this.obstacles) {
+      obs.z += dz;
+      if (obs.kind === "moving") {
+        obs.movePhase += obs.moveSpeed * dt;
+        obs.x = Math.sin(obs.movePhase) * GAME_CONFIG.LANE_WIDTH;
+      }
+    }
+    for (const coin of this.coinEntities) {
+      coin.z += dz;
+      if (!coin.collected && this.powerups.magnet > 0 && coin.z > -16 && coin.z < 4) {
+        const pull = 1 - Math.exp(-14 * dt);
+        coin.x += (this.playerX - coin.x) * pull;
+        coin.y += (this.playerY + 1.0 - coin.y) * pull;
+      }
+    }
+    for (const pup of this.powerupEntities) {
+      pup.z += dz;
+    }
+
+    // Despawn behind camera
+    this.obstacles = this.obstacles.filter((o) => o.z < GAME_CONFIG.DESPAWN_BEHIND_Z);
+    this.coinEntities = this.coinEntities.filter(
+      (c) => !c.collected && c.z < GAME_CONFIG.DESPAWN_BEHIND_Z,
+    );
+    this.powerupEntities = this.powerupEntities.filter(
+      (u) => !u.collected && u.z < GAME_CONFIG.DESPAWN_BEHIND_Z,
+    );
+
+    // Spawn ahead
+    this.fillAhead();
+
+    // Check collisions with obstacles
+    const isSliding = this.slideTimer > 0 && this.playerY < 0.25;
+    for (const obs of this.obstacles) {
+      if (obs.hit) continue;
+      const zRange = obs.kind === "gap" ? 1.55 : obs.kind === "fire" ? 1.15 : 0.95;
+      if (Math.abs(obs.z) < zRange) {
+        const dx = Math.abs(this.playerX - obs.x);
+        const hitWidth = obs.kind === "moving" ? 1.05 : 1.0;
+        if (dx < hitWidth) {
+          const dodged = this.didDodgeObstacle(obs.kind, this.playerY, isSliding);
+          if (!dodged) {
+            obs.hit = true;
+            if (this.powerups.invincibility > 0) {
+              // Smash through safely!
+              this.cameraShake = Math.max(this.cameraShake, 0.2);
+              this.score += 35 * mult;
+            } else {
+              events.hitObstacle = true;
+              this.applyObstacleHit(obs.kind === "gap");
+            }
+          }
+        }
+      } else if (!obs.passed && obs.z > zRange) {
+        obs.passed = true;
+        this.cleanStreak += 1;
+        // Clean sequences gradually restore a little monster distance
+        if (this.cleanStreak >= 3) {
+          this.monsterTargetDistance = Math.min(
+            GAME_CONFIG.MONSTER_MAX_DIST,
+            this.monsterTargetDistance + GAME_CONFIG.MONSTER_CLEAN_RECOVERY,
+          );
+        }
+      }
+    }
+
+    // Check coin pickups
+    for (const coin of this.coinEntities) {
+      if (coin.collected) continue;
+      if (Math.abs(coin.z) < 1.25 && Math.abs(this.playerX - coin.x) < 1.25) {
+        if (Math.abs(this.playerY + 0.9 - coin.y) < 1.45) {
+          coin.collected = true;
+          this.coins += 1;
+          this.score += 15 * mult;
+          events.coinCollected += 1;
+        }
+      }
+    }
+
+    // Check power-up pickups
+    for (const pup of this.powerupEntities) {
+      if (pup.collected) continue;
+      const px = laneToX(pup.lane);
+      if (Math.abs(pup.z) < 1.35 && Math.abs(this.playerX - px) < 1.25) {
+        if (Math.abs(this.playerY + 1.0 - pup.y) < 1.6) {
+          pup.collected = true;
+          this.activatePowerup(pup.kind);
+          events.powerupCollected = pup.kind;
+        }
+      }
+    }
+
+    // Monster pursuit pressure & smooth interpolation (never teleports)
+    if (this.powerups.repellent > 0) {
+      this.monsterTargetDistance = Math.min(
+        GAME_CONFIG.MONSTER_MAX_DIST,
+        this.monsterTargetDistance + 7.5 * dt,
+      );
+    } else {
+      // Slight constant tension; clean running slowly pushes back
+      const pressure =
+        this.cleanStreak >= 5 ? -1.4 : GAME_CONFIG.MONSTER_PASSIVE_PRESSURE;
+      this.monsterTargetDistance = Math.max(
+        0,
+        Math.min(GAME_CONFIG.MONSTER_MAX_DIST, this.monsterTargetDistance - pressure * dt),
+      );
+    }
+
+    const pursueRate = this.monsterTargetDistance < this.monsterDistance ? 5.2 : 2.6;
+    this.monsterDistance +=
+      (this.monsterTargetDistance - this.monsterDistance) * (1 - Math.exp(-pursueRate * dt));
+    this.monsterX += (this.playerX - this.monsterX) * (1 - Math.exp(-5.5 * dt));
+
+    // Ambient shake when monster is critical
+    if (this.monsterDistance <= 26) {
+      const proximityFactor = 1 - this.monsterDistance / 26;
+      this.cameraShake = Math.max(this.cameraShake, proximityFactor * 0.18);
+    }
+
+    // Capture check at zero distance
+    if (this.monsterDistance <= 1.2) {
+      this.monsterDistance = 0;
+      this.monsterTargetDistance = 0;
+      this.phase = "capturing";
+      this.captureTimer = 0;
+      this.cameraShake = 0.7;
+      events.captured = true;
+    }
+
+    return events;
+  }
+
+  private didDodgeObstacle(kind: ObstacleKind, playerY: number, isSliding: boolean): boolean {
+    switch (kind) {
+      case "log":
+      case "rock":
+      case "fire":
+      case "gap":
+        return playerY > 0.75;
+      case "overhead":
+        return isSliding;
+      case "barrier":
+        return playerY > 1.75;
+      case "moving":
+        return playerY > 1.45;
+    }
+  }
+
+  private applyObstacleHit(isGap: boolean): void {
+    this.recentHits += 1;
+    this.recentHitDecay = 6.5;
+    this.cleanStreak = 0;
+    this.stumbleTimer = 0.48;
+    this.hitFlash = 0.85;
+    this.cameraShake = Math.max(this.cameraShake, 0.55);
+
+    const compound = (this.recentHits - 1) * GAME_CONFIG.MONSTER_COMPOUND_PENALTY;
+    const basePenalty = isGap
+      ? GAME_CONFIG.MONSTER_HIT_PENALTY + 10
+      : GAME_CONFIG.MONSTER_HIT_PENALTY;
+    this.monsterTargetDistance = Math.max(0, this.monsterTargetDistance - (basePenalty + compound));
+  }
+
+  private activatePowerup(kind: PowerupKind): void {
+    this.powerups[kind] = GAME_CONFIG.POWERUP_DURATION[kind];
+    if (kind === "repellent") {
+      this.monsterTargetDistance = Math.min(
+        GAME_CONFIG.MONSTER_MAX_DIST,
+        this.monsterTargetDistance + 22,
+      );
+    }
+  }
+
+  private fillAhead(): void {
+    while (this.nextSpawnZ > GAME_CONFIG.SPAWN_AHEAD_Z) {
+      this.spawnRow(this.nextSpawnZ);
+      const densityFactor = Math.min(1, this.elapsed / 75);
+      const minGap = 15.5 - densityFactor * 4.5;
+      const maxGap = 21.5 - densityFactor * 5.0;
+      this.nextSpawnZ -= minGap + this.rand() * (maxGap - minGap);
+    }
+  }
+
+  private spawnRow(z: number): void {
+    this.rowsSpawned += 1;
+    const lanes: LaneIndex[] = [-1, 0, 1];
+    const safeLane = lanes[this.randInt(0, 2)] ?? 0;
+
+    // Moving hazard row (always single moving hazard so player can time or jump)
+    if (this.rowsSpawned > 3 && this.rand() < 0.16) {
+      const speed = 1.8 + this.rand() * 1.4;
+      const phase = this.rand() * Math.PI * 2;
+      this.obstacles.push({
+        id: this.nextEntityId++,
+        kind: "moving",
+        lane: 0,
+        z,
+        movePhase: phase,
+        moveSpeed: speed,
+        x: Math.sin(phase) * GAME_CONFIG.LANE_WIDTH,
+        hit: false,
+        passed: false,
+      });
+      this.spawnCoinLine(safeLane, z + 4, 3);
+      return;
+    }
+
+    // Pick 1 or 2 blocked lanes; NEVER block all 3 lanes with non-passable obstacles
+    const difficulty = Math.min(1, this.elapsed / 65);
+    const blockTwo = this.rowsSpawned > 2 && this.rand() < 0.38 + difficulty * 0.34;
+    const otherLanes = lanes.filter((l) => l !== safeLane);
+    const blockedLanes: LaneIndex[] = blockTwo
+      ? otherLanes
+      : [otherLanes[this.randInt(0, otherLanes.length - 1)] ?? 1];
+
+    const kinds: ObstacleKind[] = ["barrier", "rock", "log", "gap", "overhead", "fire"];
+    for (const lane of blockedLanes) {
+      const kind = kinds[this.randInt(0, kinds.length - 1)] ?? "rock";
+      this.obstacles.push({
+        id: this.nextEntityId++,
+        kind,
+        lane,
+        z,
+        movePhase: 0,
+        moveSpeed: 0,
+        x: laneToX(lane),
+        hit: false,
+        passed: false,
+      });
+    }
+
+    // Occasionally put a jumpable log or slideable overhead in the safe lane for rhythm
+    if (this.rowsSpawned > 4 && this.rand() < 0.24) {
+      const rhythmKind: ObstacleKind = this.rand() < 0.5 ? "log" : "overhead";
+      this.obstacles.push({
+        id: this.nextEntityId++,
+        kind: rhythmKind,
+        lane: safeLane,
+        z,
+        movePhase: 0,
+        moveSpeed: 0,
+        x: laneToX(safeLane),
+        hit: false,
+        passed: false,
+      });
+      if (rhythmKind === "log") {
+        // Arc of coins over the log
+        this.spawnCoinArc(safeLane, z);
+      }
+    } else {
+      // Spawn coins or a power-up along the open lane
+      if (this.rowsSpawned % 6 === 0 && this.rand() < 0.72) {
+        const pKinds: PowerupKind[] = ["invincibility", "repellent", "magnet", "multiplier"];
+        const kind = pKinds[this.randInt(0, pKinds.length - 1)] ?? "magnet";
+        this.powerupEntities.push({
+          id: this.nextEntityId++,
+          kind,
+          lane: safeLane,
+          z,
+          y: 1.25,
+          collected: false,
+        });
+      } else if (this.rand() < 0.78) {
+        this.spawnCoinLine(safeLane, z, this.randInt(3, 5));
+      }
+    }
+  }
+
+  private spawnCoinLine(lane: LaneIndex, startZ: number, count: number): void {
+    const x = laneToX(lane);
+    for (let i = 0; i < count; i++) {
+      this.coinEntities.push({
+        id: this.nextEntityId++,
+        lane,
+        z: startZ - i * 2.1,
+        y: 1.05,
+        x,
+        collected: false,
+      });
+    }
+  }
+
+  private spawnCoinArc(lane: LaneIndex, centerZ: number): void {
+    const x = laneToX(lane);
+    const offsets = [-2.2, 0, 2.2];
+    const heights = [1.3, 2.35, 1.3];
+    for (let i = 0; i < offsets.length; i++) {
+      this.coinEntities.push({
+        id: this.nextEntityId++,
+        lane,
+        z: centerZ + (offsets[i] ?? 0),
+        y: heights[i] ?? 1.3,
+        x,
+        collected: false,
+      });
+    }
+  }
+
+  getHudSnapshot(): HudSnapshot {
+    return {
+      phase: this.phase,
+      score: Math.floor(this.score),
+      bestScore: Math.floor(this.bestScore),
+      distance: Math.floor(this.distance),
+      coins: this.coins,
+      speed: Math.round(this.speed * 10) / 10,
+      monsterDistance: Math.round(this.monsterDistance),
+      monsterThreat: getMonsterThreat(this.monsterDistance),
+      powerups: { ...this.powerups },
+      streak: this.cleanStreak,
+      hitFlash: this.hitFlash,
+      captureProgress:
+        this.phase === "capturing"
+          ? Math.min(1, this.captureTimer / GAME_CONFIG.CAPTURE_DURATION)
+          : 0,
+    };
+  }
+}

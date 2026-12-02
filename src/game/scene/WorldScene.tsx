@@ -1,0 +1,411 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Environment, Lightformer } from "@react-three/drei";
+import * as THREE from "three";
+import { MonsterChaseEngine, getMonsterThreat } from "../sim/engine";
+import {
+  GAME_CONFIG,
+  type CoinEntity,
+  type HudSnapshot,
+  type ObstacleEntity,
+  type PowerupEntity,
+  type PowerupKind,
+} from "../sim/types";
+import { soundEngine } from "../audio/sound";
+import { createRuinStoneTexture, createTempleFloorTexture } from "./textures";
+import { PlayerMesh } from "./PlayerMesh";
+import { MonsterMesh } from "./MonsterMesh";
+
+const POWERUP_COLORS: Record<PowerupKind, string> = {
+  invincibility: "#f5c542",
+  repellent: "#34d399",
+  magnet: "#38bdf8",
+  multiplier: "#fb923c",
+};
+
+interface SceneContentProps {
+  engine: MonsterChaseEngine;
+  onHudSync: (snapshot: HudSnapshot) => void;
+  onReady: () => void;
+}
+
+function TempleTrack({
+  engine,
+  floorTex,
+  wallTex,
+}: {
+  engine: MonsterChaseEngine;
+  floorTex: THREE.CanvasTexture;
+  wallTex: THREE.CanvasTexture;
+}) {
+  const groupRef = useRef<THREE.Group>(null);
+  const segLen = GAME_CONFIG.TRACK_SEGMENT_LENGTH;
+  const count = GAME_CONFIG.TRACK_SEGMENT_COUNT;
+
+  const segments = useMemo(() => Array.from({ length: count }, (_, i) => i), [count]);
+
+  useFrame(() => {
+    if (!groupRef.current) return;
+    groupRef.current.position.z = engine.trackOffset;
+  });
+
+  return (
+    <group ref={groupRef}>
+      {segments.map((i) => {
+        const z = -i * segLen + segLen;
+        return (
+          <group key={i} position={[0, 0, z]}>
+            {/* Main temple stone floor */}
+            <mesh receiveShadow position={[0, -0.25, 0]}>
+              <boxGeometry args={[9.4, 0.5, segLen]} />
+              <meshStandardMaterial map={floorTex} roughness={0.88} metalness={0.08} />
+            </mesh>
+
+            {/* Left & Right Ruin Parapet Walls */}
+            <mesh receiveShadow castShadow position={[-5.1, 0.75, 0]}>
+              <boxGeometry args={[0.9, 1.8, segLen]} />
+              <meshStandardMaterial map={wallTex} roughness={0.92} />
+            </mesh>
+            <mesh receiveShadow castShadow position={[5.1, 0.75, 0]}>
+              <boxGeometry args={[0.9, 1.8, segLen]} />
+              <meshStandardMaterial map={wallTex} roughness={0.92} />
+            </mesh>
+
+            {/* Tall Temple Pillars + Flickering Torches */}
+            {[-1, 1].map((side) => (
+              <group key={side} position={[side * 5.2, 0, -segLen * 0.25]}>
+                <mesh castShadow position={[0, 3.2, 0]}>
+                  <boxGeometry args={[1.1, 6.4, 1.1]} />
+                  <meshStandardMaterial map={wallTex} roughness={0.9} />
+                </mesh>
+                {/* Torch sconce */}
+                <mesh position={[-side * 0.65, 3.2, 0]}>
+                  <cylinderGeometry args={[0.08, 0.14, 0.7, 6]} />
+                  <meshStandardMaterial color="#3b2b20" roughness={0.8} />
+                </mesh>
+                {/* Glowing flame */}
+                <mesh position={[-side * 0.65, 3.7, 0]}>
+                  <octahedronGeometry args={[0.24, 0]} />
+                  <meshStandardMaterial
+                    color="#ffb347"
+                    emissive="#ff6b1a"
+                    emissiveIntensity={3.0}
+                  />
+                </mesh>
+                {i % 2 === 0 && (
+                  <pointLight
+                    color="#ff8a3d"
+                    intensity={4.2}
+                    distance={14}
+                    position={[-side * 0.9, 3.7, 0]}
+                  />
+                )}
+                {/* Overgrown jungle tree / canopy outside walls */}
+                <mesh position={[side * 3.2, 4.2, -4]}>
+                  <coneGeometry args={[2.6, 5.2, 7]} />
+                  <meshStandardMaterial color="#132a20" roughness={0.95} />
+                </mesh>
+                <mesh position={[side * 3.2, 1.4, -4]}>
+                  <cylinderGeometry args={[0.4, 0.55, 3.2, 6]} />
+                  <meshStandardMaterial color="#2b211a" roughness={0.95} />
+                </mesh>
+              </group>
+            ))}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function ObstacleView({ obs }: { obs: ObstacleEntity }) {
+  switch (obs.kind) {
+    case "barrier":
+      return (
+        <group position={[obs.x, 0, obs.z]}>
+          <mesh castShadow position={[0, 1.1, 0]}>
+            <boxGeometry args={[2.0, 2.2, 0.7]} />
+            <meshStandardMaterial color="#4a4f55" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 2.25, 0]}>
+            <boxGeometry args={[2.15, 0.22, 0.85]} />
+            <meshStandardMaterial color="#8f5b3c" roughness={0.75} />
+          </mesh>
+        </group>
+      );
+    case "rock":
+      return (
+        <mesh castShadow position={[obs.x, 0.65, obs.z]}>
+          <dodecahedronGeometry args={[0.82, 0]} />
+          <meshStandardMaterial color="#575d63" roughness={0.92} />
+        </mesh>
+      );
+    case "log":
+      return (
+        <mesh castShadow position={[obs.x, 0.42, obs.z]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.38, 0.42, 2.2, 9]} />
+          <meshStandardMaterial color="#4f3624" roughness={0.9} />
+        </mesh>
+      );
+    case "gap":
+      return (
+        <group position={[obs.x, 0.02, obs.z]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[2.25, 3.1]} />
+            <meshStandardMaterial color="#05070a" roughness={1} />
+          </mesh>
+          <mesh position={[0, 0.02, 1.55]}>
+            <boxGeometry args={[2.25, 0.08, 0.18]} />
+            <meshStandardMaterial color="#b45309" emissive="#92400e" emissiveIntensity={0.6} />
+          </mesh>
+        </group>
+      );
+    case "overhead":
+      return (
+        <group position={[obs.x, 0, obs.z]}>
+          {/* Side posts */}
+          <mesh castShadow position={[-1.05, 1.55, 0]}>
+            <boxGeometry args={[0.25, 3.1, 0.35]} />
+            <meshStandardMaterial color="#3c4248" roughness={0.9} />
+          </mesh>
+          <mesh castShadow position={[1.05, 1.55, 0]}>
+            <boxGeometry args={[0.25, 3.1, 0.35]} />
+            <meshStandardMaterial color="#3c4248" roughness={0.9} />
+          </mesh>
+          {/* Low beam you must slide under */}
+          <mesh castShadow position={[0, 2.05, 0]}>
+            <boxGeometry args={[2.35, 1.25, 0.65]} />
+            <meshStandardMaterial color="#5b4338" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 1.42, 0.34]}>
+            <boxGeometry args={[2.2, 0.14, 0.08]} />
+            <meshStandardMaterial color="#eab308" emissive="#ca8a04" emissiveIntensity={0.7} />
+          </mesh>
+        </group>
+      );
+    case "moving":
+      return (
+        <group position={[obs.x, 0.95, obs.z]}>
+          <mesh castShadow>
+            <octahedronGeometry args={[0.92, 0]} />
+            <meshStandardMaterial
+              color="#7f1d1d"
+              emissive="#dc2626"
+              emissiveIntensity={0.95}
+              roughness={0.4}
+            />
+          </mesh>
+        </group>
+      );
+    case "fire":
+      return (
+        <group position={[obs.x, 0, obs.z]}>
+          <mesh position={[0, 0.15, 0]}>
+            <cylinderGeometry args={[0.85, 0.95, 0.3, 8]} />
+            <meshStandardMaterial color="#2c2422" roughness={0.9} />
+          </mesh>
+          <mesh position={[0, 0.72, 0]}>
+            <coneGeometry args={[0.62, 1.15, 7]} />
+            <meshStandardMaterial
+              color="#ff9922"
+              emissive="#ff4500"
+              emissiveIntensity={2.6}
+            />
+          </mesh>
+        </group>
+      );
+  }
+}
+
+function DriftingEmbers() {
+  const ref = useRef<THREE.Points>(null);
+  const count = 90;
+  const positions = useMemo(() => {
+    const arr = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      arr[i * 3] = ((i * 37) % 18) - 9;
+      arr[i * 3 + 1] = 0.6 + ((i * 19) % 55) * 0.1;
+      arr[i * 3 + 2] = -((i * 29) % 90);
+    }
+    return arr;
+  }, []);
+
+  useFrame((_, dt) => {
+    if (!ref.current) return;
+    ref.current.position.z = (ref.current.position.z + dt * 4.5) % 25;
+  });
+
+  return (
+    <points ref={ref}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+      </bufferGeometry>
+      <pointsMaterial color="#fbbf24" size={0.14} transparent opacity={0.75} />
+    </points>
+  );
+}
+
+function SceneContent({ engine, onHudSync, onReady }: SceneContentProps) {
+  const { camera } = useThree();
+  const [renderTick, setRenderTick] = useState(0);
+  const hudAccumRef = useRef(0);
+  const readyFiredRef = useRef(false);
+
+  const floorTex = useMemo(() => createTempleFloorTexture(), []);
+  const wallTex = useMemo(() => createRuinStoneTexture(), []);
+
+  useEffect(() => {
+    return () => {
+      floorTex.dispose();
+      wallTex.dispose();
+    };
+  }, [floorTex, wallTex]);
+
+  // Single master stepper: advances sim, audio, camera, and throttled HUD snapshots
+  useFrame((_, rawDt) => {
+    if (!readyFiredRef.current) {
+      readyFiredRef.current = true;
+      onReady();
+    }
+
+    const dt = Math.min(rawDt, 0.05);
+    const events = engine.step(dt);
+
+    if (events.coinCollected > 0) soundEngine.playCoin();
+    if (events.powerupCollected) soundEngine.playPowerup(events.powerupCollected);
+    if (events.hitObstacle) soundEngine.playHit();
+    if (events.captured) soundEngine.playCaptureRoar();
+
+    if (engine.phase === "playing") {
+      soundEngine.updatePursuitAudio(
+        dt,
+        getMonsterThreat(engine.monsterDistance),
+        engine.monsterDistance,
+      );
+    }
+
+    // Responsive third-person camera-follow with shake
+    const shake = engine.cameraShake;
+    const sx = shake > 0 ? (Math.random() - 0.5) * shake * 0.6 : 0;
+    const sy = shake > 0 ? (Math.random() - 0.5) * shake * 0.45 : 0;
+    const targetCamX = engine.playerX * 0.55 + sx;
+    const targetCamY = 4.35 + engine.playerY * 0.35 + sy;
+    const targetCamZ = engine.phase === "capturing" ? 5.6 : 7.6;
+
+    camera.position.x += (targetCamX - camera.position.x) * (1 - Math.exp(-8 * dt));
+    camera.position.y += (targetCamY - camera.position.y) * (1 - Math.exp(-8 * dt));
+    camera.position.z += (targetCamZ - camera.position.z) * (1 - Math.exp(-6 * dt));
+    camera.lookAt(engine.playerX * 0.35, 1.35 + engine.playerY * 0.2, -9);
+
+    // Sync entity list & HUD at ~15Hz (keeps React light while entities move smoothly)
+    hudAccumRef.current += dt;
+    if (hudAccumRef.current >= 0.065) {
+      hudAccumRef.current = 0;
+      onHudSync(engine.getHudSnapshot());
+      setRenderTick((t) => (t + 1) & 0xffff);
+    }
+  });
+
+  // Snapshot arrays for rendering
+  const obstacles: ObstacleEntity[] = engine.obstacles;
+  const coins: CoinEntity[] = engine.coinEntities;
+  const powerups: PowerupEntity[] = engine.powerupEntities;
+  const spin = renderTick * 0.14;
+
+  return (
+    <>
+      <color attach="background" args={["#0b111c"]} />
+      <fogExp2 attach="fog" args={["#0b111c", 0.017]} />
+
+      {/* Local IBL Environment (no external CDN HDR) */}
+      <Environment>
+        <Lightformer intensity={1.8} color="#93c5fd" position={[0, 12, -10]} scale={[24, 12, 1]} />
+        <Lightformer intensity={1.1} color="#f59e0b" position={[-8, 3, -5]} rotation-y={Math.PI / 2} scale={[16, 4, 1]} />
+        <Lightformer intensity={1.1} color="#f59e0b" position={[8, 3, -5]} rotation-y={-Math.PI / 2} scale={[16, 4, 1]} />
+      </Environment>
+
+      {/* Moonlight + subtle ambient fill */}
+      <ambientLight intensity={0.45} color="#7c96b8" />
+      <directionalLight
+        castShadow
+        position={[10, 18, 8]}
+        intensity={1.55}
+        color="#b8d4f4"
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+      />
+
+      {/* Glowing Moon in the night sky */}
+      <mesh position={[14, 24, -85]}>
+        <sphereGeometry args={[4.5, 16, 16]} />
+        <meshBasicMaterial color="#dbeafe" />
+      </mesh>
+
+      <TempleTrack engine={engine} floorTex={floorTex} wallTex={wallTex} />
+      <PlayerMesh engine={engine} />
+      <MonsterMesh engine={engine} />
+      <DriftingEmbers />
+
+      {/* Obstacles */}
+      {obstacles.map((obs) => (
+        <ObstacleView key={obs.id} obs={obs} />
+      ))}
+
+      {/* Coins */}
+      {coins.map((c) => (
+        <mesh
+          key={c.id}
+          position={[c.x, c.y, c.z]}
+          rotation={[Math.PI / 2, 0, spin + c.id * 0.3]}
+        >
+          <cylinderGeometry args={[0.38, 0.38, 0.1, 12]} />
+          <meshStandardMaterial
+            color="#fbbf24"
+            emissive="#d97706"
+            emissiveIntensity={0.85}
+            metalness={0.75}
+            roughness={0.25}
+          />
+        </mesh>
+      ))}
+
+      {/* Power-ups */}
+      {powerups.map((p) => {
+        const col = POWERUP_COLORS[p.kind];
+        return (
+          <group key={p.id} position={[p.lane * GAME_CONFIG.LANE_WIDTH, p.y, p.z]}>
+            <mesh rotation={[spin * 0.7, spin, 0]}>
+              <octahedronGeometry args={[0.52, 0]} />
+              <meshStandardMaterial
+                color={col}
+                emissive={col}
+                emissiveIntensity={1.6}
+                roughness={0.2}
+              />
+            </mesh>
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+export interface WorldSceneProps {
+  engine: MonsterChaseEngine;
+  onHudSync: (snapshot: HudSnapshot) => void;
+  onReady: () => void;
+}
+
+export function WorldScene({ engine, onHudSync, onReady }: WorldSceneProps) {
+  return (
+    <Canvas
+      shadows
+      dpr={[1, 1.75]}
+      camera={{ position: [0, 4.35, 7.6], fov: 56, near: 0.2, far: 160 }}
+      gl={{ antialias: true, powerPreference: "high-performance" }}
+      className="h-full w-full"
+    >
+      <SceneContent engine={engine} onHudSync={onHudSync} onReady={onReady} />
+    </Canvas>
+  );
+}
