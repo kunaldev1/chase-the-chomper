@@ -6,6 +6,7 @@ import { MonsterChaseEngine, getMonsterThreat } from "../sim/engine";
 import {
   GAME_CONFIG,
   type CoinEntity,
+  type GameSettings,
   type HudSnapshot,
   type ObstacleEntity,
   type PowerupEntity,
@@ -26,6 +27,7 @@ const POWERUP_COLORS: Record<PowerupKind, string> = {
 
 interface SceneContentProps {
   engine: MonsterChaseEngine;
+  settings: GameSettings;
   onHudSync: (snapshot: HudSnapshot) => void;
   onReady: () => void;
 }
@@ -246,7 +248,7 @@ function DriftingEmbers() {
   );
 }
 
-function SceneContent({ engine, onHudSync, onReady }: SceneContentProps) {
+function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProps) {
   const { camera } = useThree();
   const [renderTick, setRenderTick] = useState(0);
   const hudAccumRef = useRef(0);
@@ -344,7 +346,7 @@ function SceneContent({ engine, onHudSync, onReady }: SceneContentProps) {
 
       <TempleTrack engine={engine} floorTex={floorTex} wallTex={wallTex} />
       <PlayerMesh engine={engine} />
-      <MonsterMesh engine={engine} />
+      <MonsterMesh engine={engine} reduceJumpscare={settings.reduceJumpscare} />
       <DriftingEmbers />
 
       {/* Obstacles */}
@@ -393,11 +395,12 @@ function SceneContent({ engine, onHudSync, onReady }: SceneContentProps) {
 
 export interface WorldSceneProps {
   engine: MonsterChaseEngine;
+  settings: GameSettings;
   onHudSync: (snapshot: HudSnapshot) => void;
   onReady: () => void;
 }
 
-export function WorldScene({ engine, onHudSync, onReady }: WorldSceneProps) {
+export function WorldScene({ engine, settings, onHudSync, onReady }: WorldSceneProps) {
   return (
     <Canvas
       shadows
@@ -406,7 +409,7 @@ export function WorldScene({ engine, onHudSync, onReady }: WorldSceneProps) {
       gl={{ antialias: true, powerPreference: "high-performance" }}
       className="h-full w-full"
     >
-      <SceneContent engine={engine} onHudSync={onHudSync} onReady={onReady} />
+      <SceneContent engine={engine} settings={settings} onHudSync={onHudSync} onReady={onReady} />
     </Canvas>
   );
 }

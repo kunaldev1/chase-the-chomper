@@ -4,6 +4,7 @@ export const PROFILE_SCHEMA_VERSION = 2;
 export const STORAGE_PROFILE_KEY = "monster_chase_profile_v2";
 export const STORAGE_SETTINGS_KEY = "monster_chase_settings_v2";
 const LEGACY_BEST_KEY = "monster_chase_best_score_v1";
+const LEGACY_SETTINGS_KEY = "monster_chase_settings_v1";
 
 export interface StorageAdapter {
   getItem(key: string): string | null;
@@ -181,7 +182,8 @@ export class PersistenceService {
     const def = createDefaultSettings();
     if (!this.storage) return def;
     try {
-      const raw = this.storage.getItem(STORAGE_SETTINGS_KEY);
+      const raw =
+        this.storage.getItem(STORAGE_SETTINGS_KEY) ?? this.storage.getItem(LEGACY_SETTINGS_KEY);
       if (!raw) return def;
       const parsed = JSON.parse(raw) as Partial<GameSettings>;
       return {

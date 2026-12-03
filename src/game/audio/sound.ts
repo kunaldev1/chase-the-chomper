@@ -4,12 +4,14 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private enabled = true;
   private volume = 0.75;
+  private reduceJumpscare = false;
   private heartbeatAccum = 0;
   private growlAccum = 0;
 
   configure(settings: GameSettings): void {
     this.enabled = settings.soundEnabled;
     this.volume = settings.volume;
+    this.reduceJumpscare = settings.reduceJumpscare;
   }
 
   unlock(): void {
@@ -122,8 +124,36 @@ class SoundEngine {
     osc.stop(now + 0.3);
   }
 
+  playShieldAbsorb(): void {
+    const g = this.getGain(0.2);
+    if (!g || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(180, now);
+    osc.frequency.exponentialRampToValueAtTime(720, now + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(g);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
+  playCaptureImpact(): void {
+    const g = this.getGain(this.reduceJumpscare ? 0.14 : 0.34);
+    if (!g || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(90, now);
+    osc.frequency.exponentialRampToValueAtTime(28, now + 0.3);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    osc.connect(g);
+    osc.start(now);
+    osc.stop(now + 0.35);
+  }
+
   playCaptureRoar(): void {
-    const g = this.getGain(0.38);
+    const g = this.getGain(this.reduceJumpscare ? 0.16 : 0.38);
     if (!g || !this.ctx) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();

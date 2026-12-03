@@ -1,6 +1,7 @@
 import {
   GAME_CONFIG,
   type ActivePowerups,
+  type CaptureVariant,
   type CoinEntity,
   type GamePhase,
   type GameSettings,
@@ -9,13 +10,19 @@ import {
   type MonsterThreat,
   type ObstacleEntity,
   type ObstacleKind,
+  type PlayerProfile,
   type PowerupEntity,
   type PowerupKind,
+  type RunSummary,
   type SimEvents,
 } from "./types";
-
-const STORAGE_BEST_KEY = "monster_chase_best_score_v1";
-const STORAGE_SETTINGS_KEY = "monster_chase_settings_v1";
+import {
+  PersistenceService,
+  applyRunToRecords,
+  creditCoinsToProfile,
+  persistenceService,
+} from "../storage/persistence";
+import { consumeInventoryItem } from "./shop";
 
 export function laneToX(lane: LaneIndex): number {
   return lane * GAME_CONFIG.LANE_WIDTH;
@@ -28,59 +35,25 @@ export function getMonsterThreat(distance: number): MonsterThreat {
 }
 
 export function loadBestScore(): number {
-  if (typeof window === "undefined") return 0;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_BEST_KEY);
-    const parsed = raw ? Number.parseInt(raw, 10) : 0;
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  } catch {
-    return 0;
-  }
+  return persistenceService.loadProfile().records.highestScore;
 }
 
 export function saveBestScore(score: number): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_BEST_KEY, String(Math.floor(score)));
-  } catch {
-    // ignore storage errors
-  }
+  const profile = persistenceService.loadProfile();
+  const highestScore = Math.max(profile.records.highestScore, Math.floor(score));
+  if (highestScore === profile.records.highestScore) return;
+  persistenceService.saveProfile({
+    ...profile,
+    records: { ...profile.records, highestScore },
+  });
 }
 
 export function loadSettings(): GameSettings {
-  const defaults: GameSettings = {
-    soundEnabled: true,
-    volume: 0.75,
-    reduceShake: false,
-    reduceJumpscare: false,
-  };
-  if (typeof window === "undefined") return defaults;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_SETTINGS_KEY);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<GameSettings>;
-    return {
-      soundEnabled: typeof parsed.soundEnabled === "boolean" ? parsed.soundEnabled : true,
-      volume:
-        typeof parsed.volume === "number" && parsed.volume >= 0 && parsed.volume <= 1
-          ? parsed.volume
-          : 0.75,
-      reduceShake: typeof parsed.reduceShake === "boolean" ? parsed.reduceShake : false,
-      reduceJumpscare:
-        typeof parsed.reduceJumpscare === "boolean" ? parsed.reduceJumpscare : false,
-    };
-  } catch {
-    return defaults;
-  }
+  return persistenceService.loadSettings();
 }
 
 export function saveSettings(settings: GameSettings): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(settings));
-  } catch {
-    // ignore storage errors
-  }
+  persistenceService.saveSettings(settings);
 }
 
 export class MonsterChaseEngine {
@@ -110,13 +83,15 @@ export class MonsterChaseEngine {
   recentHits = 0;
   recentHitDecay = 0;
   cleanStreak = 0;
+  obstaclesAvoided = 0;
   captureTimer = 0;
+  captureVariant: CaptureVariant = "shadowDevour";
 
   // Visual feedback timers
   cameraShake = 0;
   hitFlash = 0;
 
-  // Active power-ups
+  // Active power-ups and run-specific collision wards
   powerups: ActivePowerups = {
     invincibility: 0,
     repellent: 0,
@@ -124,6 +99,7 @@ export class MonsterChaseEngine {
     multiplier: 0,
     speedBoost: 0,
   };
+  shieldCharges = 0;
 
   // Track recycling & world entities
   trackOffset = 0;
@@ -135,10 +111,32 @@ export class MonsterChaseEngine {
   private nextSpawnZ = -34;
   private rowsSpawned = 0;
   private rngState = 1337;
+  private persistence: PersistenceService;
+  private profile: PlayerProfile;
+  private runSummary: RunSummary | null = null;
+  private captureImpactEmitted = false;
+  private lastHitKind: ObstacleKind | null = null;
 
-  constructor(seed = 1337) {
+  constructor(seed = 1337, persistence: PersistenceService = persistenceService) {
     this.rngState = seed >>> 0 || 1337;
-    this.bestScore = loadBestScore();
+    this.persistence = persistence;
+    this.profile = this.persistence.loadProfile();
+    this.bestScore = this.profile.records.highestScore;
+  }
+
+  getProfile(): PlayerProfile {
+    return this.profile;
+  }
+
+  getRunSummary(): RunSummary | null {
+    return this.runSummary;
+  }
+
+  /** Saves a completed shop transaction exactly once. */
+  commitProfile(profile: PlayerProfile): void {
+    this.profile = profile;
+    this.bestScore = Math.max(this.bestScore, profile.records.highestScore);
+    this.persistence.saveProfile(profile);
   }
 
   /** Deterministic-friendly PRNG for reproducible tests and varied runs */
@@ -165,6 +163,8 @@ export class MonsterChaseEngine {
     this.score = 0;
     this.coins = 0;
     this.speed = GAME_CONFIG.BASE_SPEED;
+    this.bestScore = this.profile.records.highestScore;
+    this.runSummary = null;
 
     this.targetLane = 0;
     this.playerX = 0;
@@ -182,11 +182,16 @@ export class MonsterChaseEngine {
     this.recentHits = 0;
     this.recentHitDecay = 0;
     this.cleanStreak = 0;
+    this.obstaclesAvoided = 0;
     this.captureTimer = 0;
+    this.captureVariant = "shadowDevour";
+    this.captureImpactEmitted = false;
+    this.lastHitKind = null;
 
     this.cameraShake = 0;
     this.hitFlash = 0;
     this.powerups = { invincibility: 0, repellent: 0, magnet: 0, multiplier: 0, speedBoost: 0 };
+    this.shieldCharges = this.profile.upgrades.extraShield;
 
     this.trackOffset = 0;
     this.obstacles = [];
@@ -197,6 +202,13 @@ export class MonsterChaseEngine {
     this.rowsSpawned = 0;
 
     this.fillAhead();
+  }
+
+  returnToTitle(): void {
+    this.phase = "title";
+    this.captureTimer = 0;
+    this.cameraShake = 0;
+    this.hitFlash = 0;
   }
 
   pause(): void {
@@ -255,6 +267,16 @@ export class MonsterChaseEngine {
     return false;
   }
 
+  /** Consumes an owned item only when its effect is actually activated. */
+  activateInventoryItem(kind: PowerupKind): boolean {
+    if (this.phase !== "playing") return false;
+    const result = consumeInventoryItem(this.profile, kind);
+    if (!result.ok) return false;
+    this.commitProfile(result.profile);
+    this.activatePowerup(kind);
+    return true;
+  }
+
   step(rawDt: number): SimEvents {
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
     const events: SimEvents = {
@@ -268,6 +290,7 @@ export class MonsterChaseEngine {
       hitObstacle: false,
       shieldAbsorbed: false,
       captured: false,
+      captureImpact: false,
       nearMiss: false,
     };
 
@@ -285,28 +308,31 @@ export class MonsterChaseEngine {
 
     if (this.phase === "capturing") {
       this.captureTimer += dt;
-      this.monsterDistance = Math.max(0, this.monsterDistance - 40 * dt);
+      this.monsterDistance = 0;
       this.monsterX += (this.playerX - this.monsterX) * (1 - Math.exp(-12 * dt));
-      this.cameraShake = Math.max(this.cameraShake, 0.55);
-      this.hitFlash = Math.min(1, this.hitFlash + dt * 1.2);
+      this.cameraShake = Math.max(this.cameraShake, 0.42);
+      this.hitFlash = Math.max(0, this.hitFlash - dt * 1.4);
+      if (!this.captureImpactEmitted && this.captureTimer >= GAME_CONFIG.CAPTURE_DURATION * 0.36) {
+        this.captureImpactEmitted = true;
+        events.captureImpact = true;
+        this.cameraShake = 0.95;
+        this.hitFlash = 1;
+      }
       if (this.captureTimer >= GAME_CONFIG.CAPTURE_DURATION) {
-        this.phase = "gameover";
-        if (this.score > this.bestScore) {
-          this.bestScore = Math.floor(this.score);
-          saveBestScore(this.bestScore);
-        }
+        this.finishRun();
       }
       return events;
     }
 
     // Playing phase
     this.elapsed += dt;
-    const targetSpeed = Math.min(
+    const baseTargetSpeed = Math.min(
       GAME_CONFIG.MAX_SPEED,
       GAME_CONFIG.BASE_SPEED + this.elapsed * GAME_CONFIG.SPEED_RAMP_PER_SEC,
     );
+    const boostFactor = this.powerups.speedBoost > 0 ? 1.22 : 1;
     const stumbleFactor = this.stumbleTimer > 0 ? 0.72 : 1;
-    this.speed = targetSpeed * stumbleFactor;
+    this.speed = baseTargetSpeed * boostFactor * stumbleFactor;
     const dz = this.speed * dt;
 
     this.distance += dz;
@@ -335,6 +361,7 @@ export class MonsterChaseEngine {
     if (p.repellent > 0) p.repellent = Math.max(0, p.repellent - dt);
     if (p.magnet > 0) p.magnet = Math.max(0, p.magnet - dt);
     if (p.multiplier > 0) p.multiplier = Math.max(0, p.multiplier - dt);
+    if (p.speedBoost > 0) p.speedBoost = Math.max(0, p.speedBoost - dt);
 
     // Player lane movement
     const desiredX = laneToX(this.targetLane);
@@ -400,37 +427,51 @@ export class MonsterChaseEngine {
           if (!dodged) {
             obs.hit = true;
             if (this.powerups.invincibility > 0) {
-              // Smash through safely!
+              // Timed shield smashes through safely.
               this.cameraShake = Math.max(this.cameraShake, 0.2);
               this.score += 35 * mult;
+            } else if (this.shieldCharges > 0) {
+              // Permanent Collision Ward charges absorb one hit each.
+              this.shieldCharges -= 1;
+              events.shieldAbsorbed = true;
+              this.cleanStreak = 0;
+              this.hitFlash = 0.35;
+              this.cameraShake = Math.max(this.cameraShake, 0.25);
             } else {
               events.hitObstacle = true;
-              this.applyObstacleHit(obs.kind === "gap");
+              this.applyObstacleHit(obs.kind);
             }
           }
         }
       } else if (!obs.passed && obs.z > zRange) {
         obs.passed = true;
         this.cleanStreak += 1;
-        // Clean sequences gradually restore a little monster distance
+        this.obstaclesAvoided += 1;
+        // Clean sequences gradually restore a little monster distance.
         if (this.cleanStreak >= 3) {
+          const recoveryMultiplier = 1 + this.profile.upgrades.monsterRecovery * 0.2;
           this.monsterTargetDistance = Math.min(
             GAME_CONFIG.MONSTER_MAX_DIST,
-            this.monsterTargetDistance + GAME_CONFIG.MONSTER_CLEAN_RECOVERY,
+            this.monsterTargetDistance +
+              GAME_CONFIG.MONSTER_CLEAN_RECOVERY * recoveryMultiplier,
           );
         }
       }
     }
 
-    // Check coin pickups
+    // Check coin pickups. The collected flag and immediate removal make each entity unique.
     for (const coin of this.coinEntities) {
       if (coin.collected) continue;
       if (Math.abs(coin.z) < 1.25 && Math.abs(this.playerX - coin.x) < 1.25) {
         if (Math.abs(this.playerY + 0.9 - coin.y) < 1.45) {
           coin.collected = true;
-          this.coins += 1;
-          this.score += 15 * mult;
+          const coinValue = (1 + this.profile.upgrades.coinBonus) * mult;
+          this.coins += coinValue;
+          this.score += 15 * coinValue;
           events.coinCollected += 1;
+          // Wallet and lifetime coins are credited here only, never again in the run summary.
+          this.profile = creditCoinsToProfile(this.profile, coinValue);
+          this.persistence.saveProfile(this.profile);
         }
       }
     }
@@ -448,14 +489,16 @@ export class MonsterChaseEngine {
       }
     }
 
-    // Monster pursuit pressure & smooth interpolation (never teleports)
-    if (this.powerups.repellent > 0) {
+    // Monster pursuit pressure & smooth interpolation (never teleports during normal play)
+    const repellentPush = this.powerups.repellent > 0 ? 7.5 : 0;
+    const boostPush = this.powerups.speedBoost > 0 ? 5 : 0;
+    if (repellentPush + boostPush > 0) {
       this.monsterTargetDistance = Math.min(
         GAME_CONFIG.MONSTER_MAX_DIST,
-        this.monsterTargetDistance + 7.5 * dt,
+        this.monsterTargetDistance + (repellentPush + boostPush) * dt,
       );
     } else {
-      // Slight constant tension; clean running slowly pushes back
+      // Slight constant tension; clean running slowly pushes back.
       const pressure =
         this.cleanStreak >= 5 ? -1.4 : GAME_CONFIG.MONSTER_PASSIVE_PRESSURE;
       this.monsterTargetDistance = Math.max(
@@ -475,12 +518,21 @@ export class MonsterChaseEngine {
       this.cameraShake = Math.max(this.cameraShake, proximityFactor * 0.18);
     }
 
-    // Capture check at zero distance
+    // Capture check at zero distance. Gameplay freezes until the result screen is ready.
     if (this.monsterDistance <= 1.2) {
       this.monsterDistance = 0;
       this.monsterTargetDistance = 0;
       this.phase = "capturing";
       this.captureTimer = 0;
+      this.captureImpactEmitted = false;
+      this.captureVariant =
+        this.lastHitKind === "gap"
+          ? "bridgeThrow"
+          : this.lastHitKind !== null
+            ? "shadowDevour"
+            : this.rand() < 0.45
+              ? "bridgeThrow"
+              : "shadowDevour";
       this.cameraShake = 0.7;
       events.captured = true;
     }
@@ -504,7 +556,8 @@ export class MonsterChaseEngine {
     }
   }
 
-  private applyObstacleHit(isGap: boolean): void {
+  private applyObstacleHit(kind: ObstacleKind): void {
+    this.lastHitKind = kind;
     this.recentHits += 1;
     this.recentHitDecay = 6.5;
     this.cleanStreak = 0;
@@ -513,20 +566,55 @@ export class MonsterChaseEngine {
     this.cameraShake = Math.max(this.cameraShake, 0.55);
 
     const compound = (this.recentHits - 1) * GAME_CONFIG.MONSTER_COMPOUND_PENALTY;
-    const basePenalty = isGap
-      ? GAME_CONFIG.MONSTER_HIT_PENALTY + 10
-      : GAME_CONFIG.MONSTER_HIT_PENALTY;
+    const basePenalty =
+      kind === "gap" ? GAME_CONFIG.MONSTER_HIT_PENALTY + 10 : GAME_CONFIG.MONSTER_HIT_PENALTY;
     this.monsterTargetDistance = Math.max(0, this.monsterTargetDistance - (basePenalty + compound));
   }
 
   private activatePowerup(kind: PowerupKind): void {
-    this.powerups[kind] = GAME_CONFIG.POWERUP_DURATION[kind];
+    let duration: number = GAME_CONFIG.POWERUP_DURATION[kind];
+    if (kind === "magnet") duration += this.profile.upgrades.magnetDuration * 1.5;
+    if (kind === "invincibility") duration += this.profile.upgrades.shieldDuration * 1.2;
+    this.powerups[kind] = duration;
     if (kind === "repellent") {
       this.monsterTargetDistance = Math.min(
         GAME_CONFIG.MONSTER_MAX_DIST,
         this.monsterTargetDistance + 22,
       );
     }
+    if (kind === "speedBoost") {
+      this.monsterTargetDistance = Math.min(
+        GAME_CONFIG.MONSTER_MAX_DIST,
+        this.monsterTargetDistance + 16,
+      );
+    }
+  }
+
+  private finishRun(): void {
+    if (this.runSummary) return;
+    const previous = this.profile.records;
+    const score = Math.floor(this.score);
+    const distance = Math.floor(this.distance);
+    const runCoins = Math.floor(this.coins);
+    const summary: RunSummary = {
+      score,
+      distance,
+      survivalTime: this.elapsed,
+      runCoins,
+      obstaclesAvoided: this.obstaclesAvoided,
+      isNewBestScore: score > previous.highestScore,
+      newRecords: {
+        score: score > previous.highestScore,
+        distance: distance > previous.longestDistance,
+        survivalTime: this.elapsed > previous.bestSurvivalTime,
+        coins: runCoins > previous.mostCoinsInRun,
+      },
+    };
+    this.runSummary = summary;
+    this.profile = applyRunToRecords(this.profile, summary);
+    this.bestScore = this.profile.records.highestScore;
+    this.persistence.saveProfile(this.profile);
+    this.phase = "gameover";
   }
 
   private fillAhead(): void {
@@ -608,7 +696,13 @@ export class MonsterChaseEngine {
     } else {
       // Spawn coins or a power-up along the open lane
       if (this.rowsSpawned % 6 === 0 && this.rand() < 0.72) {
-        const pKinds: PowerupKind[] = ["invincibility", "repellent", "magnet", "multiplier"];
+        const pKinds: PowerupKind[] = [
+          "invincibility",
+          "repellent",
+          "magnet",
+          "multiplier",
+          "speedBoost",
+        ];
         const kind = pKinds[this.randInt(0, pKinds.length - 1)] ?? "magnet";
         this.powerupEntities.push({
           id: this.nextEntityId++,
@@ -662,20 +756,24 @@ export class MonsterChaseEngine {
       distance: Math.floor(this.distance),
       survivalTime: this.elapsed,
       coins: this.coins,
-      obstaclesAvoided: this.cleanStreak,
+      totalCoins: this.profile.totalCoins,
+      consumables: { ...this.profile.consumables },
+      obstaclesAvoided: this.obstaclesAvoided,
       speed: Math.round(this.speed * 10) / 10,
       monsterDistance: Math.round(this.monsterDistance),
       monsterThreat: getMonsterThreat(this.monsterDistance),
       mistakeStreak: this.recentHits,
-      shieldCharges: 0,
+      shieldCharges: this.shieldCharges,
       powerups: { ...this.powerups },
       streak: this.cleanStreak,
       hitFlash: this.hitFlash,
       captureProgress:
         this.phase === "capturing"
           ? Math.min(1, this.captureTimer / GAME_CONFIG.CAPTURE_DURATION)
-          : 0,
-      captureVariant: "bridgeThrow",
+          : this.phase === "gameover"
+            ? 1
+            : 0,
+      captureVariant: this.captureVariant,
     };
   }
 }

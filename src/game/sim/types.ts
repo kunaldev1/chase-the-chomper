@@ -100,6 +100,12 @@ export interface RunSummary {
   runCoins: number;
   obstaclesAvoided: number;
   isNewBestScore: boolean;
+  newRecords: {
+    score: boolean;
+    distance: boolean;
+    survivalTime: boolean;
+    coins: boolean;
+  };
 }
 
 export interface HudSnapshot {
@@ -109,6 +115,8 @@ export interface HudSnapshot {
   distance: number;
   survivalTime: number;
   coins: number;
+  totalCoins: number;
+  consumables: Record<PowerupKind, number>;
   obstaclesAvoided: number;
   speed: number;
   monsterDistance: number;
@@ -133,6 +141,7 @@ export interface SimEvents {
   hitObstacle: boolean;
   shieldAbsorbed: boolean;
   captured: boolean;
+  captureImpact: boolean;
   nearMiss: boolean;
 }
 
