@@ -116,6 +116,8 @@ export class MonsterChaseEngine {
   private runSummary: RunSummary | null = null;
   private captureImpactEmitted = false;
   private lastHitKind: ObstacleKind | null = null;
+  private footstepDistance = 0;
+  private previousSafeLane: LaneIndex = 0;
 
   constructor(seed = 1337, persistence: PersistenceService = persistenceService) {
     this.rngState = seed >>> 0 || 1337;
@@ -187,6 +189,8 @@ export class MonsterChaseEngine {
     this.captureVariant = "shadowDevour";
     this.captureImpactEmitted = false;
     this.lastHitKind = null;
+    this.footstepDistance = 0;
+    this.previousSafeLane = 0;
 
     this.cameraShake = 0;
     this.hitFlash = 0;
@@ -381,6 +385,16 @@ export class MonsterChaseEngine {
       this.slideTimer = Math.max(0, this.slideTimer - dt);
     }
 
+    // Distance-based footsteps are deterministic and capped to one event per step.
+    // Airtime, slides, pauses, menus, and capture do not advance the stride.
+    if (!this.isJumping && this.playerY <= 0 && this.slideTimer <= 0) {
+      this.footstepDistance += dz;
+      if (this.footstepDistance >= GAME_CONFIG.FOOTSTEP_STRIDE_METERS) {
+        this.footstepDistance -= GAME_CONFIG.FOOTSTEP_STRIDE_METERS;
+        events.footstep = true;
+      }
+    }
+
     // Advance & recycle world entities
     this.nextSpawnZ += dz;
     for (const obs of this.obstacles) {
@@ -558,6 +572,7 @@ export class MonsterChaseEngine {
 
   private applyObstacleHit(kind: ObstacleKind): void {
     this.lastHitKind = kind;
+    const isFirstHit = this.recentHits === 0;
     this.recentHits += 1;
     this.recentHitDecay = 6.5;
     this.cleanStreak = 0;
@@ -565,10 +580,18 @@ export class MonsterChaseEngine {
     this.hitFlash = 0.85;
     this.cameraShake = Math.max(this.cameraShake, 0.55);
 
-    const compound = (this.recentHits - 1) * GAME_CONFIG.MONSTER_COMPOUND_PENALTY;
+    const compound = Math.min(
+      (this.recentHits - 1) * GAME_CONFIG.MONSTER_COMPOUND_PENALTY,
+      GAME_CONFIG.MONSTER_MAX_COMPOUND_PENALTY,
+    );
     const basePenalty =
       kind === "gap" ? GAME_CONFIG.MONSTER_HIT_PENALTY + 10 : GAME_CONFIG.MONSTER_HIT_PENALTY;
-    this.monsterTargetDistance = Math.max(0, this.monsterTargetDistance - (basePenalty + compound));
+    const distanceBeforeHit = this.monsterTargetDistance;
+    const penalizedDistance = Math.max(0, distanceBeforeHit - (basePenalty + compound));
+    // A first mistake leaves a brief recovery chance; rapid follow-up hits remain lethal.
+    this.monsterTargetDistance = isFirstHit
+      ? Math.min(distanceBeforeHit, Math.max(GAME_CONFIG.MONSTER_FIRST_HIT_FLOOR, penalizedDistance))
+      : penalizedDistance;
   }
 
   private activatePowerup(kind: PowerupKind): void {
@@ -621,8 +644,12 @@ export class MonsterChaseEngine {
     while (this.nextSpawnZ > GAME_CONFIG.SPAWN_AHEAD_Z) {
       this.spawnRow(this.nextSpawnZ);
       const densityFactor = Math.min(1, this.elapsed / 75);
-      const minGap = 15.5 - densityFactor * 4.5;
-      const maxGap = 21.5 - densityFactor * 5.0;
+      const minGap =
+        GAME_CONFIG.ROW_GAP_START_MIN -
+        densityFactor * (GAME_CONFIG.ROW_GAP_START_MIN - GAME_CONFIG.ROW_GAP_END_MIN);
+      const maxGap =
+        GAME_CONFIG.ROW_GAP_START_MAX -
+        densityFactor * (GAME_CONFIG.ROW_GAP_START_MAX - GAME_CONFIG.ROW_GAP_END_MAX);
       this.nextSpawnZ -= minGap + this.rand() * (maxGap - minGap);
     }
   }
@@ -630,7 +657,13 @@ export class MonsterChaseEngine {
   private spawnRow(z: number): void {
     this.rowsSpawned += 1;
     const lanes: LaneIndex[] = [-1, 0, 1];
-    const safeLane = lanes[this.randInt(0, 2)] ?? 0;
+    // The designated route never jumps across all three lanes between adjacent rows.
+    // At maximum speed the minimum 15m spacing still allows over 0.44s for that move.
+    const reachableLanes = lanes.filter(
+      (lane) => Math.abs(lane - this.previousSafeLane) <= 1,
+    );
+    const safeLane = reachableLanes[this.randInt(0, reachableLanes.length - 1)] ?? 0;
+    this.previousSafeLane = safeLane;
 
     // Moving hazard row (always single moving hazard so player can time or jump)
     if (this.rowsSpawned > 3 && this.rand() < 0.16) {

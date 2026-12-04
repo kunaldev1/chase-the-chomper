@@ -39,7 +39,10 @@ function MonsterChasePage() {
   const [sceneReady, setSceneReady] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  useEffect(() => { soundEngine.configure(settings); }, [settings]);
+  useEffect(() => {
+    soundEngine.configure(settings);
+    if (engine.phase !== "playing") soundEngine.resetPursuit();
+  }, [engine, settings]);
 
   const syncFromEngine = useCallback(() => {
     setHud(engine.getHudSnapshot());
@@ -61,9 +64,18 @@ function MonsterChasePage() {
     syncFromEngine();
   }, [closePanels, engine, syncFromEngine]);
 
-  const handlePause = useCallback(() => { engine.pause(); syncFromEngine(); }, [engine, syncFromEngine]);
+  const handlePause = useCallback(() => {
+    engine.pause();
+    soundEngine.resetPursuit();
+    syncFromEngine();
+  }, [engine, syncFromEngine]);
   const handleResume = useCallback(() => { soundEngine.unlock(); engine.resume(); syncFromEngine(); }, [engine, syncFromEngine]);
-  const handleMainMenu = useCallback(() => { closePanels(); engine.returnToTitle(); syncFromEngine(); }, [closePanels, engine, syncFromEngine]);
+  const handleMainMenu = useCallback(() => {
+    soundEngine.resetPursuit();
+    closePanels();
+    engine.returnToTitle();
+    syncFromEngine();
+  }, [closePanels, engine, syncFromEngine]);
 
   const handleLeft = useCallback(() => { soundEngine.unlock(); if (engine.moveLeft()) soundEngine.playLane(); }, [engine]);
   const handleRight = useCallback(() => { soundEngine.unlock(); if (engine.moveRight()) soundEngine.playLane(); }, [engine]);

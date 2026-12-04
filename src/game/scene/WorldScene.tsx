@@ -12,7 +12,8 @@ import {
   type PowerupEntity,
   type PowerupKind,
 } from "../sim/types";
-import { soundEngine } from "../audio/sound";
+import { playSimulationEvents, soundEngine } from "../audio/sound";
+import { getCameraShakeAmplitude } from "./camera";
 import { createRuinStoneTexture, createTempleFloorTexture } from "./textures";
 import { PlayerMesh } from "./PlayerMesh";
 import { MonsterMesh } from "./MonsterMesh";
@@ -274,10 +275,7 @@ function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProp
     const dt = Math.min(rawDt, 0.05);
     const events = engine.step(dt);
 
-    if (events.coinCollected > 0) soundEngine.playCoin();
-    if (events.powerupCollected) soundEngine.playPowerup(events.powerupCollected);
-    if (events.hitObstacle) soundEngine.playHit();
-    if (events.captured) soundEngine.playCaptureRoar();
+    playSimulationEvents(events);
 
     if (engine.phase === "playing") {
       soundEngine.updatePursuitAudio(
@@ -285,10 +283,14 @@ function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProp
         getMonsterThreat(engine.monsterDistance),
         engine.monsterDistance,
       );
+    } else {
+      soundEngine.resetPursuit();
     }
 
-    // Responsive third-person camera-follow with shake
-    const shake = engine.cameraShake;
+    // One scale covers collision, proximity, and capture shake; follow motion is unchanged.
+    const rawShake =
+      engine.phase === "playing" || engine.phase === "capturing" ? engine.cameraShake : 0;
+    const shake = getCameraShakeAmplitude(rawShake, settings.reduceShake);
     const sx = shake > 0 ? (Math.random() - 0.5) * shake * 0.6 : 0;
     const sy = shake > 0 ? (Math.random() - 0.5) * shake * 0.45 : 0;
     const targetCamX = engine.playerX * 0.55 + sx;
