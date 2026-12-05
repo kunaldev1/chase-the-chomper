@@ -24,6 +24,23 @@ import {
 } from "../storage/persistence";
 import { consumeInventoryItem } from "./shop";
 
+const MAX_SUBSTEP = 1 / 60;
+
+function mergeEvents(into: SimEvents, next: SimEvents): void {
+  into.jumped ||= next.jumped;
+  into.landed ||= next.landed;
+  into.slid ||= next.slid;
+  into.laneChanged ||= next.laneChanged;
+  into.footstep ||= next.footstep;
+  into.coinCollected += next.coinCollected;
+  into.powerupCollected = next.powerupCollected ?? into.powerupCollected;
+  into.hitObstacle ||= next.hitObstacle;
+  into.shieldAbsorbed ||= next.shieldAbsorbed;
+  into.captured ||= next.captured;
+  into.captureImpact ||= next.captureImpact;
+  into.nearMiss ||= next.nearMiss;
+}
+
 export function laneToX(lane: LaneIndex): number {
   return lane * GAME_CONFIG.LANE_WIDTH;
 }
@@ -281,8 +298,19 @@ export class MonsterChaseEngine {
     return true;
   }
 
+  /**
+   * Advances the game by one frame. Long frames are split into substeps so that
+   * fast obstacles cannot skip past the collision window at low frame rates.
+   */
   step(rawDt: number): SimEvents {
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
+    const count = Math.max(1, Math.ceil(dt / MAX_SUBSTEP - 1e-9));
+    const events = this.advance(dt / count);
+    for (let i = 1; i < count; i += 1) mergeEvents(events, this.advance(dt / count));
+    return events;
+  }
+
+  private advance(dt: number): SimEvents {
     const events: SimEvents = {
       jumped: false,
       landed: false,
@@ -438,6 +466,7 @@ export class MonsterChaseEngine {
         const hitWidth = obs.kind === "moving" ? 1.05 : 1.0;
         if (dx < hitWidth) {
           const dodged = this.didDodgeObstacle(obs.kind, this.playerY, isSliding);
+          if (dodged) obs.cleared = true;
           if (!dodged) {
             obs.hit = true;
             if (this.powerups.invincibility > 0) {
@@ -459,6 +488,8 @@ export class MonsterChaseEngine {
         }
       } else if (!obs.passed && obs.z > zRange) {
         obs.passed = true;
+        // Only obstacles the player actually jumped or slid past count as avoided.
+        if (!obs.cleared) continue;
         this.cleanStreak += 1;
         this.obstaclesAvoided += 1;
         // Clean sequences gradually restore a little monster distance.

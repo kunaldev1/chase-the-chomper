@@ -119,7 +119,7 @@ function MonsterChasePage() {
       if (e.repeat) return;
       if (e.code === "Escape" || e.code === "KeyP") {
         if (engine.phase === "playing") handlePause();
-        else if (engine.phase === "paused" && !showSettings) handleResume();
+        else if (engine.phase === "paused" && !showSettings && !showHelp && !showShop && !showRecords && !showInventory) handleResume();
         return;
       }
       if (engine.phase !== "playing") return;
@@ -146,7 +146,7 @@ function MonsterChasePage() {
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [engine, handleJump, handleLeft, handlePause, handleResume, handleRight, handleSlide, handleUsePowerup, showSettings]);
+  }, [engine, handleJump, handleLeft, handlePause, handleResume, handleRight, handleSlide, handleUsePowerup, showSettings, showHelp, showShop, showRecords, showInventory]);
 
   const onTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0];

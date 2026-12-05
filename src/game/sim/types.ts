@@ -29,6 +29,8 @@ export interface ObstacleEntity {
   x: number;
   hit: boolean;
   passed: boolean;
+  /** Set when the player was in its path and jumped or slid past it */
+  cleared?: boolean;
 }
 
 export interface CoinEntity {
