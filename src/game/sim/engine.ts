@@ -24,6 +24,25 @@ import {
 } from "../storage/persistence";
 import { consumeInventoryItem } from "./shop";
 
+const MAX_SUBSTEP = 1 / 60;
+/** How close (in seconds of travel) an obstacle must be for leaving its lane to count as a dodge */
+const LANE_DODGE_WINDOW = 0.6;
+
+function mergeEvents(into: SimEvents, next: SimEvents): void {
+  into.jumped ||= next.jumped;
+  into.landed ||= next.landed;
+  into.slid ||= next.slid;
+  into.laneChanged ||= next.laneChanged;
+  into.footstep ||= next.footstep;
+  into.coinCollected += next.coinCollected;
+  into.powerupCollected = next.powerupCollected ?? into.powerupCollected;
+  into.hitObstacle ||= next.hitObstacle;
+  into.shieldAbsorbed ||= next.shieldAbsorbed;
+  into.captured ||= next.captured;
+  into.captureImpact ||= next.captureImpact;
+  into.nearMiss ||= next.nearMiss;
+}
+
 export function laneToX(lane: LaneIndex): number {
   return lane * GAME_CONFIG.LANE_WIDTH;
 }
@@ -227,9 +246,18 @@ export class MonsterChaseEngine {
     }
   }
 
+  /** Marks obstacles that were close ahead in the lane the player is leaving. */
+  private markLaneDodges(fromLane: LaneIndex): void {
+    for (const obs of this.obstacles) {
+      if (obs.hit || obs.passed || obs.kind === "moving" || obs.lane !== fromLane) continue;
+      if (obs.z < 0 && -obs.z <= this.speed * LANE_DODGE_WINDOW) obs.cleared = true;
+    }
+  }
+
   moveLeft(): boolean {
     if (this.phase !== "playing") return false;
     if (this.targetLane > -1) {
+      this.markLaneDodges(this.targetLane);
       this.targetLane = (this.targetLane - 1) as LaneIndex;
       return true;
     }
@@ -239,6 +267,7 @@ export class MonsterChaseEngine {
   moveRight(): boolean {
     if (this.phase !== "playing") return false;
     if (this.targetLane < 1) {
+      this.markLaneDodges(this.targetLane);
       this.targetLane = (this.targetLane + 1) as LaneIndex;
       return true;
     }
@@ -281,8 +310,19 @@ export class MonsterChaseEngine {
     return true;
   }
 
+  /**
+   * Advances the game by one frame. Long frames are split into substeps so that
+   * fast obstacles cannot skip past the collision window at low frame rates.
+   */
   step(rawDt: number): SimEvents {
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
+    const count = Math.max(1, Math.ceil(dt / MAX_SUBSTEP - 1e-9));
+    const events = this.advance(dt / count);
+    for (let i = 1; i < count; i += 1) mergeEvents(events, this.advance(dt / count));
+    return events;
+  }
+
+  private advance(dt: number): SimEvents {
     const events: SimEvents = {
       jumped: false,
       landed: false,
@@ -438,6 +478,7 @@ export class MonsterChaseEngine {
         const hitWidth = obs.kind === "moving" ? 1.05 : 1.0;
         if (dx < hitWidth) {
           const dodged = this.didDodgeObstacle(obs.kind, this.playerY, isSliding);
+          if (dodged) obs.cleared = true;
           if (!dodged) {
             obs.hit = true;
             if (this.powerups.invincibility > 0) {
@@ -459,6 +500,8 @@ export class MonsterChaseEngine {
         }
       } else if (!obs.passed && obs.z > zRange) {
         obs.passed = true;
+        // Only obstacles the player actually dodged count as avoided.
+        if (!obs.cleared) continue;
         this.cleanStreak += 1;
         this.obstaclesAvoided += 1;
         // Clean sequences gradually restore a little monster distance.
@@ -466,8 +509,7 @@ export class MonsterChaseEngine {
           const recoveryMultiplier = 1 + this.profile.upgrades.monsterRecovery * 0.2;
           this.monsterTargetDistance = Math.min(
             GAME_CONFIG.MONSTER_MAX_DIST,
-            this.monsterTargetDistance +
-              GAME_CONFIG.MONSTER_CLEAN_RECOVERY * recoveryMultiplier,
+            this.monsterTargetDistance + GAME_CONFIG.MONSTER_CLEAN_RECOVERY * recoveryMultiplier,
           );
         }
       }
@@ -513,8 +555,7 @@ export class MonsterChaseEngine {
       );
     } else {
       // Slight constant tension; clean running slowly pushes back.
-      const pressure =
-        this.cleanStreak >= 5 ? -1.4 : GAME_CONFIG.MONSTER_PASSIVE_PRESSURE;
+      const pressure = this.cleanStreak >= 5 ? -1.4 : GAME_CONFIG.MONSTER_PASSIVE_PRESSURE;
       this.monsterTargetDistance = Math.max(
         0,
         Math.min(GAME_CONFIG.MONSTER_MAX_DIST, this.monsterTargetDistance - pressure * dt),
@@ -590,7 +631,10 @@ export class MonsterChaseEngine {
     const penalizedDistance = Math.max(0, distanceBeforeHit - (basePenalty + compound));
     // A first mistake leaves a brief recovery chance; rapid follow-up hits remain lethal.
     this.monsterTargetDistance = isFirstHit
-      ? Math.min(distanceBeforeHit, Math.max(GAME_CONFIG.MONSTER_FIRST_HIT_FLOOR, penalizedDistance))
+      ? Math.min(
+          distanceBeforeHit,
+          Math.max(GAME_CONFIG.MONSTER_FIRST_HIT_FLOOR, penalizedDistance),
+        )
       : penalizedDistance;
   }
 
@@ -659,9 +703,7 @@ export class MonsterChaseEngine {
     const lanes: LaneIndex[] = [-1, 0, 1];
     // The designated route never jumps across all three lanes between adjacent rows.
     // At maximum speed the minimum 15m spacing still allows over 0.44s for that move.
-    const reachableLanes = lanes.filter(
-      (lane) => Math.abs(lane - this.previousSafeLane) <= 1,
-    );
+    const reachableLanes = lanes.filter((lane) => Math.abs(lane - this.previousSafeLane) <= 1);
     const safeLane = reachableLanes[this.randInt(0, reachableLanes.length - 1)] ?? 0;
     this.previousSafeLane = safeLane;
 

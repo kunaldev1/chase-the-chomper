@@ -52,7 +52,13 @@ export class SoundEngine {
   }
 
   private getGain(scale = 1): GainNode | null {
-    if (!this.enabled || this.volume <= 0 || !this.ctx || !this.masterGain || this.ctx.state !== "running") {
+    if (
+      !this.enabled ||
+      this.volume <= 0 ||
+      !this.ctx ||
+      !this.masterGain ||
+      this.ctx.state !== "running"
+    ) {
       return null;
     }
     const gain = this.ctx.createGain();

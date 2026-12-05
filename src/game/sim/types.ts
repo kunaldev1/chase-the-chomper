@@ -2,14 +2,7 @@ export type GamePhase = "title" | "playing" | "paused" | "capturing" | "gameover
 
 export type LaneIndex = -1 | 0 | 1;
 
-export type ObstacleKind =
-  | "barrier"
-  | "rock"
-  | "log"
-  | "gap"
-  | "overhead"
-  | "moving"
-  | "fire";
+export type ObstacleKind = "barrier" | "rock" | "log" | "gap" | "overhead" | "moving" | "fire";
 
 export type PowerupKind = "invincibility" | "repellent" | "magnet" | "multiplier" | "speedBoost";
 
@@ -29,6 +22,8 @@ export interface ObstacleEntity {
   x: number;
   hit: boolean;
   passed: boolean;
+  /** Set when the player jumped, slid or changed lanes to get past it */
+  cleared?: boolean;
 }
 
 export interface CoinEntity {

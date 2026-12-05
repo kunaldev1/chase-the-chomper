@@ -64,9 +64,7 @@ export function createDefaultSettings(): GameSettings {
 }
 
 function safeNonNegInt(val: unknown, fallback = 0): number {
-  return typeof val === "number" && Number.isFinite(val) && val >= 0
-    ? Math.floor(val)
-    : fallback;
+  return typeof val === "number" && Number.isFinite(val) && val >= 0 ? Math.floor(val) : fallback;
 }
 
 function safeNonNegFloat(val: unknown, fallback = 0): number {
@@ -83,18 +81,25 @@ function sanitizeProfile(raw: unknown): PlayerProfile {
 
   const ownedPlayer = Array.isArray(obj.ownedPlayerCosmetics)
     ? Array.from(
-        new Set(["explorer-classic", ...obj.ownedPlayerCosmetics.filter((x) => typeof x === "string")]),
+        new Set([
+          "explorer-classic",
+          ...obj.ownedPlayerCosmetics.filter((x) => typeof x === "string"),
+        ]),
       )
     : def.ownedPlayerCosmetics;
 
   const ownedMonster = Array.isArray(obj.ownedMonsterCosmetics)
     ? Array.from(
-        new Set(["stalker-obsidian", ...obj.ownedMonsterCosmetics.filter((x) => typeof x === "string")]),
+        new Set([
+          "stalker-obsidian",
+          ...obj.ownedMonsterCosmetics.filter((x) => typeof x === "string"),
+        ]),
       )
     : def.ownedMonsterCosmetics;
 
   const eqPlayer =
-    typeof obj.equippedPlayerCosmetic === "string" && ownedPlayer.includes(obj.equippedPlayerCosmetic)
+    typeof obj.equippedPlayerCosmetic === "string" &&
+    ownedPlayer.includes(obj.equippedPlayerCosmetic)
       ? obj.equippedPlayerCosmetic
       : "explorer-classic";
 
@@ -187,14 +192,17 @@ export class PersistenceService {
       if (!raw) return def;
       const parsed = JSON.parse(raw) as Partial<GameSettings>;
       return {
-        soundEnabled: typeof parsed.soundEnabled === "boolean" ? parsed.soundEnabled : def.soundEnabled,
+        soundEnabled:
+          typeof parsed.soundEnabled === "boolean" ? parsed.soundEnabled : def.soundEnabled,
         volume:
           typeof parsed.volume === "number" && parsed.volume >= 0 && parsed.volume <= 1
             ? parsed.volume
             : def.volume,
         reduceShake: typeof parsed.reduceShake === "boolean" ? parsed.reduceShake : def.reduceShake,
         reduceJumpscare:
-          typeof parsed.reduceJumpscare === "boolean" ? parsed.reduceJumpscare : def.reduceJumpscare,
+          typeof parsed.reduceJumpscare === "boolean"
+            ? parsed.reduceJumpscare
+            : def.reduceJumpscare,
       };
     } catch {
       return def;

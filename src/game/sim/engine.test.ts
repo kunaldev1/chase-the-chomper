@@ -47,9 +47,39 @@ describe("MonsterChaseEngine", () => {
 
     // Place two barriers directly in front of the player to force hits
     engine.obstacles = [
-      { id: 1, kind: "barrier", lane: 0, z: -0.2, movePhase: 0, moveSpeed: 0, x: 0, hit: false, passed: false },
-      { id: 2, kind: "barrier", lane: 0, z: -6, movePhase: 0, moveSpeed: 0, x: 0, hit: false, passed: false },
-      { id: 3, kind: "barrier", lane: 0, z: -12, movePhase: 0, moveSpeed: 0, x: 0, hit: false, passed: false },
+      {
+        id: 1,
+        kind: "barrier",
+        lane: 0,
+        z: -0.2,
+        movePhase: 0,
+        moveSpeed: 0,
+        x: 0,
+        hit: false,
+        passed: false,
+      },
+      {
+        id: 2,
+        kind: "barrier",
+        lane: 0,
+        z: -6,
+        movePhase: 0,
+        moveSpeed: 0,
+        x: 0,
+        hit: false,
+        passed: false,
+      },
+      {
+        id: 3,
+        kind: "barrier",
+        lane: 0,
+        z: -12,
+        movePhase: 0,
+        moveSpeed: 0,
+        x: 0,
+        hit: false,
+        passed: false,
+      },
     ];
 
     let sawHit = false;
@@ -77,7 +107,9 @@ describe("MonsterChaseEngine", () => {
     engine.monsterTargetDistance = 30;
 
     engine.coinEntities = [{ id: 10, lane: 0, z: -0.3, y: 1.0, x: 0, collected: false }];
-    engine.powerupEntities = [{ id: 11, kind: "repellent", lane: 0, z: -0.4, y: 1.1, collected: false }];
+    engine.powerupEntities = [
+      { id: 11, kind: "repellent", lane: 0, z: -0.4, y: 1.1, collected: false },
+    ];
 
     const ev = engine.step(1 / 60);
     expect(ev.coinCollected).toBe(1);

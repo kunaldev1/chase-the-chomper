@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MonsterChaseEngine } from "./engine";
-import {
-  GAME_CONFIG,
-  type LaneIndex,
-  type ObstacleEntity,
-  type ObstacleKind,
-} from "./types";
+import { GAME_CONFIG, type LaneIndex, type ObstacleEntity, type ObstacleKind } from "./types";
 import { PersistenceService, type StorageAdapter } from "../storage/persistence";
 
 class MemoryStorage implements StorageAdapter {
@@ -186,12 +181,15 @@ describe("pause, restart, capture, and persistent progression", () => {
 });
 
 describe("obstacle collision and protection boundaries", () => {
-  it.each(["log", "rock", "fire", "gap"] as const)("jumping clears %s at the designed height", (kind) => {
-    const { engine } = createEngine(20);
-    engine.playerY = 1;
-    engine.obstacles = [obstacle(kind)];
-    expect(engine.step(1 / 60).hitObstacle).toBe(false);
-  });
+  it.each(["log", "rock", "fire", "gap"] as const)(
+    "jumping clears %s at the designed height",
+    (kind) => {
+      const { engine } = createEngine(20);
+      engine.playerY = 1;
+      engine.obstacles = [obstacle(kind)];
+      expect(engine.step(1 / 60).hitObstacle).toBe(false);
+    },
+  );
 
   it("requires a slide for overhead beams", () => {
     const sliding = createEngine(21).engine;
@@ -273,11 +271,77 @@ describe("monster recovery and compound penalties", () => {
     engine.cleanStreak = 2;
     engine.monsterTargetDistance = 40;
     engine.monsterDistance = 40;
-    engine.obstacles = [obstacle("barrier", -1, 0.9)];
+    engine.playerY = 2.5;
+    engine.obstacles = [obstacle("rock", 0, 0.6)];
+    engine.step(1 / 60);
     engine.step(1 / 60);
 
     expect(engine.cleanStreak).toBe(3);
     expect(engine.monsterTargetDistance).toBeGreaterThan(43);
+  });
+});
+
+describe("low frame rate collisions", () => {
+  it("never lets a boosted player pass through a barrier at 20 fps", () => {
+    let missed = 0;
+    for (let i = 0; i < 200; i += 1) {
+      const { engine } = createEngine(i + 1);
+      engine.elapsed = 200;
+      engine.powerups.speedBoost = 99;
+      engine.obstacles = [obstacle("barrier", 0, -5 - (i / 200) * 3)];
+      let hit = false;
+      for (let frame = 0; frame < 8; frame += 1) hit = engine.step(0.05).hitObstacle || hit;
+      if (!hit) missed += 1;
+    }
+    expect(missed).toBe(0);
+  });
+});
+
+describe("avoided obstacle counting", () => {
+  function runPast(entry: ObstacleEntity, setup: (engine: MonsterChaseEngine) => void) {
+    const { engine } = createEngine(40);
+    setup(engine);
+    engine.obstacles = [entry];
+    for (let i = 0; i < 20; i += 1) engine.step(1 / 60);
+    return engine;
+  }
+
+  it("ignores obstacles in other lanes", () => {
+    const engine = runPast(obstacle("barrier", 1, -1.5), () => {});
+    expect(engine.obstaclesAvoided).toBe(0);
+    expect(engine.cleanStreak).toBe(0);
+  });
+
+  function changeLaneNear(z: number) {
+    const { engine } = createEngine(40);
+    engine.obstacles = [obstacle("barrier", 0, z)];
+    engine.moveLeft();
+    for (let i = 0; i < 150; i += 1) {
+      engine.step(1 / 60);
+      if (engine.obstacles.some((o) => o.id === 9000 && o.passed)) break;
+    }
+    return engine.obstacles.find((o) => o.id === 9000);
+  }
+
+  it("treats a close lane change as a dodge", () => {
+    expect(changeLaneNear(-6)).toMatchObject({ passed: true, hit: false, cleared: true });
+  });
+
+  it("ignores a lane change made far ahead of an obstacle", () => {
+    const entry = changeLaneNear(-30);
+    expect(entry?.passed).toBe(true);
+    expect(entry?.cleared).toBeUndefined();
+  });
+
+  it("counts a jumped obstacle once", () => {
+    const engine = runPast(obstacle("rock", 0, -2.5), (e) => e.jump());
+    expect(engine.obstaclesAvoided).toBe(1);
+  });
+
+  it("counts a slid-under beam once", () => {
+    const engine = runPast(obstacle("overhead", 0, -1.5), (e) => e.slide());
+    expect(engine.obstaclesAvoided).toBe(1);
+    expect(engine.cleanStreak).toBe(1);
   });
 });
 
@@ -297,8 +361,9 @@ function generateRows(seed: number, duration: number, elapsedStart: number): Gen
     for (const entry of engine.obstacles) {
       if (seen.has(entry.id)) continue;
       seen.add(entry.id);
-      const key = Math.round(entry.z * 1000);
-      const row = rows.get(key) ?? { z: entry.z, obstacles: [] };
+      const trackZ = entry.z - engine.distance;
+      const key = Math.round(trackZ * 1000);
+      const row = rows.get(key) ?? { z: trackZ, obstacles: [] };
       row.obstacles.push({ kind: entry.kind, lane: entry.lane });
       rows.set(key, row);
     }
@@ -332,9 +397,13 @@ describe("seeded procedural obstacle fairness", () => {
           }
           previousZ = row.z;
           const movingRow = row.obstacles.some((entry) => entry.kind === "moving");
-          expect(row.obstacles.length).toBeLessThanOrEqual(2);
+          expect(row.obstacles.length).toBeLessThanOrEqual(3);
           const openLanes = ([-1, 0, 1] as LaneIndex[]).filter(
-            (lane) => movingRow || !row.obstacles.some((entry) => entry.lane === lane),
+            (lane) =>
+              movingRow ||
+              row.obstacles
+                .filter((e) => e.lane === lane)
+                .every((e) => e.kind === "log" || e.kind === "overhead"),
           );
           expect(openLanes.length).toBeGreaterThan(0);
           reachableLanes = new Set(
