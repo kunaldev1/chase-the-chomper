@@ -1,8 +1,28 @@
-# Monster Chase completion roadmap
+# Chase The Chomper roadmap
 
-- [ ] Wire permanent coin crediting, defensive persistence, run resets, and upgrade effects into live gameplay.
-- [ ] Connect shop, inventory, consumable activation, and visible cosmetics.
-- [ ] Save all run records and expose results and Highest Record screens.
-- [ ] Finish the procedural capture sequence with accessibility-aware camera, effects, and audio.
-- [ ] Complete main, pause, results, shop, inventory, records, and settings navigation.
-- [ ] Add rule tests and verify the full gameplay, purchase, replay, and reload flow.
+Status labels: NOT STARTED, IN PROGRESS, IMPLEMENTED, TESTED, VERIFIED IN BROWSER, BLOCKED, DEFERRED.
+Updated December 5, 2026.
+
+## Phase 1: stabilize Endless Chase (IN PROGRESS)
+
+| Item | Status | Note |
+|---|---|---|
+| Low frame rate collisions | TESTED | |
+| Avoided obstacles and lane dodges | TESTED | |
+| Resume blocked behind open windows | IMPLEMENTED | No automated test |
+| Records saved on quit and restart | TESTED | Closing the tab mid-run is not recorded |
+| Hit-free route at top speed | TESTED | Search with perfect foresight; says nothing about human reaction time |
+| Coin crediting, upgrades, persistence | IMPLEMENTED | Partly covered by tests |
+| Shop, inventory, records, settings screens | IMPLEMENTED | Full flow not checked item by item |
+| Capture sequence and audio | IMPLEMENTED | |
+| Phone controls and performance | NOT STARTED | Needs real devices |
+| Playtest with 5-10 players | NOT STARTED | |
+| Lint warnings and large bundle size | NOT STARTED | |
+
+Phase 1 closes when the phone check and playtest are done and no critical defects remain.
+
+## Next: Escape Hunt prototype (NOT STARTED)
+
+Guest names, private room codes, 3-6 players, one small map, one objective, rescue, escape and two
+monster abilities, with a server that decides roles, captures and results. Accounts, cosmetics and
+public matchmaking come later.
