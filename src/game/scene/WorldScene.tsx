@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer } from "@react-three/drei";
+import { Environment, Lightformer, PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
 import { MonsterChaseEngine, getMonsterThreat } from "../sim/engine";
 import {
@@ -122,11 +122,46 @@ function TempleTrack({
   );
 }
 
+/**
+ * The engine moves entities every frame, but React only re-renders about 15 times a second.
+ * Copying positions here keeps their on-screen motion in step with the frame rate.
+ */
+function Follow({
+  entity,
+  x,
+  children,
+}: {
+  entity: { x?: number; y?: number; z: number; collected?: boolean };
+  x?: number;
+  children: ReactNode;
+}) {
+  const ref = useRef<THREE.Group>(null);
+  const place = (group: THREE.Group) => {
+    group.position.set(x ?? entity.x ?? 0, entity.y ?? 0, entity.z);
+    group.visible = !entity.collected;
+  };
+  useLayoutEffect(() => {
+    if (ref.current) place(ref.current);
+  });
+  useFrame(() => {
+    if (ref.current) place(ref.current);
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
+function Spin({ phase, tilt, children }: { phase: number; tilt: number; children: ReactNode }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame((state) => {
+    ref.current?.rotation.set(tilt, state.clock.elapsedTime * 2.1 + phase, 0);
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
 function ObstacleView({ obs }: { obs: ObstacleEntity }) {
   switch (obs.kind) {
     case "barrier":
       return (
-        <group position={[obs.x, 0, obs.z]}>
+        <group>
           <mesh castShadow position={[0, 1.1, 0]}>
             <boxGeometry args={[2.0, 2.2, 0.7]} />
             <meshStandardMaterial color="#4a4f55" roughness={0.85} />
@@ -139,21 +174,21 @@ function ObstacleView({ obs }: { obs: ObstacleEntity }) {
       );
     case "rock":
       return (
-        <mesh castShadow position={[obs.x, 0.65, obs.z]}>
+        <mesh castShadow position={[0, 0.65, 0]}>
           <dodecahedronGeometry args={[0.82, 0]} />
           <meshStandardMaterial color="#575d63" roughness={0.92} />
         </mesh>
       );
     case "log":
       return (
-        <mesh castShadow position={[obs.x, 0.42, obs.z]} rotation={[0, 0, Math.PI / 2]}>
+        <mesh castShadow position={[0, 0.42, 0]} rotation={[0, 0, Math.PI / 2]}>
           <cylinderGeometry args={[0.38, 0.42, 2.2, 9]} />
           <meshStandardMaterial color="#4f3624" roughness={0.9} />
         </mesh>
       );
     case "gap":
       return (
-        <group position={[obs.x, 0.02, obs.z]}>
+        <group position={[0, 0.02, 0]}>
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[2.25, 3.1]} />
             <meshStandardMaterial color="#05070a" roughness={1} />
@@ -166,7 +201,7 @@ function ObstacleView({ obs }: { obs: ObstacleEntity }) {
       );
     case "overhead":
       return (
-        <group position={[obs.x, 0, obs.z]}>
+        <group>
           {/* Side posts */}
           <mesh castShadow position={[-1.05, 1.55, 0]}>
             <boxGeometry args={[0.25, 3.1, 0.35]} />
@@ -189,7 +224,7 @@ function ObstacleView({ obs }: { obs: ObstacleEntity }) {
       );
     case "moving":
       return (
-        <group position={[obs.x, 0.95, obs.z]}>
+        <group position={[0, 0.95, 0]}>
           <mesh castShadow>
             <octahedronGeometry args={[0.92, 0]} />
             <meshStandardMaterial
@@ -203,7 +238,7 @@ function ObstacleView({ obs }: { obs: ObstacleEntity }) {
       );
     case "fire":
       return (
-        <group position={[obs.x, 0, obs.z]}>
+        <group>
           <mesh position={[0, 0.15, 0]}>
             <cylinderGeometry args={[0.85, 0.95, 0.3, 8]} />
             <meshStandardMaterial color="#2c2422" roughness={0.9} />
@@ -247,7 +282,7 @@ function DriftingEmbers() {
 
 function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProps) {
   const { camera } = useThree();
-  const [renderTick, setRenderTick] = useState(0);
+  const [, setRenderTick] = useState(0);
   const hudAccumRef = useRef(0);
   const readyFiredRef = useRef(false);
 
@@ -311,7 +346,6 @@ function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProp
   const obstacles: ObstacleEntity[] = engine.obstacles;
   const coins: CoinEntity[] = engine.coinEntities;
   const powerups: PowerupEntity[] = engine.powerupEntities;
-  const spin = renderTick * 0.14;
 
   return (
     <>
@@ -361,38 +395,46 @@ function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProp
 
       {/* Obstacles */}
       {obstacles.map((obs) => (
-        <ObstacleView key={obs.id} obs={obs} />
+        <Follow key={obs.id} entity={obs}>
+          <ObstacleView obs={obs} />
+        </Follow>
       ))}
 
       {/* Coins */}
       {coins.map((c) => (
-        <mesh key={c.id} position={[c.x, c.y, c.z]} rotation={[Math.PI / 2, 0, spin + c.id * 0.3]}>
-          <cylinderGeometry args={[0.38, 0.38, 0.1, 12]} />
-          <meshStandardMaterial
-            color="#fbbf24"
-            emissive="#d97706"
-            emissiveIntensity={0.85}
-            metalness={0.75}
-            roughness={0.25}
-          />
-        </mesh>
+        <Follow key={c.id} entity={c}>
+          <Spin phase={c.id * 0.3} tilt={0}>
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.38, 0.38, 0.1, 12]} />
+              <meshStandardMaterial
+                color="#fbbf24"
+                emissive="#d97706"
+                emissiveIntensity={0.85}
+                metalness={0.75}
+                roughness={0.25}
+              />
+            </mesh>
+          </Spin>
+        </Follow>
       ))}
 
       {/* Power-ups */}
       {powerups.map((p) => {
         const col = POWERUP_COLORS[p.kind];
         return (
-          <group key={p.id} position={[p.lane * GAME_CONFIG.LANE_WIDTH, p.y, p.z]}>
-            <mesh rotation={[spin * 0.7, spin, 0]}>
-              <octahedronGeometry args={[0.52, 0]} />
-              <meshStandardMaterial
-                color={col}
-                emissive={col}
-                emissiveIntensity={1.6}
-                roughness={0.2}
-              />
-            </mesh>
-          </group>
+          <Follow key={p.id} entity={p} x={p.lane * GAME_CONFIG.LANE_WIDTH}>
+            <Spin phase={p.id} tilt={0.5}>
+              <mesh>
+                <octahedronGeometry args={[0.52, 0]} />
+                <meshStandardMaterial
+                  color={col}
+                  emissive={col}
+                  emissiveIntensity={1.6}
+                  roughness={0.2}
+                />
+              </mesh>
+            </Spin>
+          </Follow>
         );
       })}
     </>
@@ -407,14 +449,18 @@ export interface WorldSceneProps {
 }
 
 export function WorldScene({ engine, settings, onHudSync, onReady }: WorldSceneProps) {
+  // Starts sharp, and drops to a lower resolution if the device cannot keep up.
+  const [lowResolution, setLowResolution] = useState(false);
+
   return (
     <Canvas
       shadows
-      dpr={[1, 1.75]}
+      dpr={lowResolution ? 1 : [1, 1.75]}
       camera={{ position: [0, 4.35, 7.6], fov: 56, near: 0.2, far: 160 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
       className="h-full w-full"
     >
+      <PerformanceMonitor onDecline={() => setLowResolution(true)} />
       <SceneContent engine={engine} settings={settings} onHudSync={onHudSync} onReady={onReady} />
     </Canvas>
   );
