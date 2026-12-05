@@ -29,7 +29,7 @@ export interface ObstacleEntity {
   x: number;
   hit: boolean;
   passed: boolean;
-  /** Set when the player was in its path and jumped or slid past it */
+  /** Set when the player jumped, slid or changed lanes to get past it */
   cleared?: boolean;
 }
 

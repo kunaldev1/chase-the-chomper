@@ -314,6 +314,27 @@ describe("avoided obstacle counting", () => {
     expect(engine.cleanStreak).toBe(0);
   });
 
+  function changeLaneNear(z: number) {
+    const { engine } = createEngine(40);
+    engine.obstacles = [obstacle("barrier", 0, z)];
+    engine.moveLeft();
+    for (let i = 0; i < 150; i += 1) {
+      engine.step(1 / 60);
+      if (engine.obstacles.some((o) => o.id === 9000 && o.passed)) break;
+    }
+    return engine.obstacles.find((o) => o.id === 9000);
+  }
+
+  it("treats a close lane change as a dodge", () => {
+    expect(changeLaneNear(-6)).toMatchObject({ passed: true, hit: false, cleared: true });
+  });
+
+  it("ignores a lane change made far ahead of an obstacle", () => {
+    const entry = changeLaneNear(-30);
+    expect(entry?.passed).toBe(true);
+    expect(entry?.cleared).toBeUndefined();
+  });
+
   it("counts a jumped obstacle once", () => {
     const engine = runPast(obstacle("rock", 0, -2.5), (e) => e.jump());
     expect(engine.obstaclesAvoided).toBe(1);

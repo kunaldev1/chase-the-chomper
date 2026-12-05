@@ -25,6 +25,8 @@ import {
 import { consumeInventoryItem } from "./shop";
 
 const MAX_SUBSTEP = 1 / 60;
+/** How close (in seconds of travel) an obstacle must be for leaving its lane to count as a dodge */
+const LANE_DODGE_WINDOW = 0.6;
 
 function mergeEvents(into: SimEvents, next: SimEvents): void {
   into.jumped ||= next.jumped;
@@ -244,9 +246,18 @@ export class MonsterChaseEngine {
     }
   }
 
+  /** Marks obstacles that were close ahead in the lane the player is leaving. */
+  private markLaneDodges(fromLane: LaneIndex): void {
+    for (const obs of this.obstacles) {
+      if (obs.hit || obs.passed || obs.kind === "moving" || obs.lane !== fromLane) continue;
+      if (obs.z < 0 && -obs.z <= this.speed * LANE_DODGE_WINDOW) obs.cleared = true;
+    }
+  }
+
   moveLeft(): boolean {
     if (this.phase !== "playing") return false;
     if (this.targetLane > -1) {
+      this.markLaneDodges(this.targetLane);
       this.targetLane = (this.targetLane - 1) as LaneIndex;
       return true;
     }
@@ -256,6 +267,7 @@ export class MonsterChaseEngine {
   moveRight(): boolean {
     if (this.phase !== "playing") return false;
     if (this.targetLane < 1) {
+      this.markLaneDodges(this.targetLane);
       this.targetLane = (this.targetLane + 1) as LaneIndex;
       return true;
     }
@@ -488,7 +500,7 @@ export class MonsterChaseEngine {
         }
       } else if (!obs.passed && obs.z > zRange) {
         obs.passed = true;
-        // Only obstacles the player actually jumped or slid past count as avoided.
+        // Only obstacles the player actually dodged count as avoided.
         if (!obs.cleared) continue;
         this.cleanStreak += 1;
         this.obstaclesAvoided += 1;
