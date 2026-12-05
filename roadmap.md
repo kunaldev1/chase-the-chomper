@@ -22,7 +22,15 @@ Updated December 5, 2026.
 
 Phase 1 closes when the phone check and playtest are done and no critical defects remain.
 
-## Next: Escape Hunt prototype (NOT STARTED)
+## Escape Hunt prototype (IN PROGRESS)
+
+| Item | Status | Note |
+|---|---|---|
+| Match rules and room messages (`src/escape`) | TESTED | |
+| Cloudflare server (`server/`) | IMPLEMENTED | Not yet run or deployed |
+| Game screen, controls and map | NOT STARTED | |
+
+Scope:
 
 Guest names, private room codes, 3-6 players, one small map, one objective, rescue, escape and two
 monster abilities, with a server that decides roles, captures and results. Accounts, cosmetics and
