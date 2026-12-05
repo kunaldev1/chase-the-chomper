@@ -5,7 +5,8 @@ import type { SimEvents } from "../sim/types";
 class FakeParam {
   value = 0;
   setValueAtTime = vi.fn((value: number) => { this.value = value; });
-  exponentialRampToValueAtTime = vi.fn((value: number) => { this.value = value; });
+  // A ramp is scheduled for later, so it must not overwrite the current value.
+  exponentialRampToValueAtTime = vi.fn();
   setTargetAtTime = vi.fn((value: number) => { this.value = value; });
   cancelScheduledValues = vi.fn();
 }
@@ -127,7 +128,8 @@ describe("sound lifecycle and settings", () => {
     sound.unlock();
 
     expect(constructor).toHaveBeenCalledTimes(1);
-    expect(context.resume).toHaveBeenCalledTimes(2);
+    // The first unlock resumes the context; the second finds it already running.
+    expect(context.resume).toHaveBeenCalledTimes(1);
     expect(context.gains[0]?.gain.value).toBe(0.4);
     sound.playFootstep();
     expect(context.oscillators).toHaveLength(1);
