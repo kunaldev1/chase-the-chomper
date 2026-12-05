@@ -281,6 +281,34 @@ describe("monster recovery and compound penalties", () => {
   });
 });
 
+describe("abandoned runs", () => {
+  it.each(["menu", "restart"] as const)("are recorded once on %s", (action) => {
+    const { engine, persistence } = createEngine(50);
+    for (let i = 0; i < 180; i += 1) engine.step(1 / 60);
+    engine.pause();
+    const distance = Math.floor(engine.distance);
+    if (action === "menu") {
+      engine.returnToTitle();
+      engine.startNewRun(51);
+    } else {
+      engine.startNewRun(51);
+    }
+    const records = persistence.loadProfile().records;
+    expect(records.totalRuns).toBe(1);
+    expect(records.longestDistance).toBe(distance);
+  });
+
+  it("does not record a finished run a second time", () => {
+    const { engine, persistence } = createEngine(52);
+    engine.monsterDistance = 1;
+    engine.monsterTargetDistance = 0;
+    for (let i = 0; i < 150; i += 1) engine.step(1 / 60);
+    engine.returnToTitle();
+    engine.startNewRun(53);
+    expect(persistence.loadProfile().records.totalRuns).toBe(1);
+  });
+});
+
 describe("low frame rate collisions", () => {
   it("never lets a boosted player pass through a barrier at 20 fps", () => {
     let missed = 0;

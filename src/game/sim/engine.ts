@@ -173,6 +173,7 @@ export class MonsterChaseEngine {
   }
 
   startNewRun(seed?: number): void {
+    this.recordAbandonedRun();
     if (typeof seed === "number") {
       this.rngState = seed >>> 0 || 1337;
     } else {
@@ -228,6 +229,7 @@ export class MonsterChaseEngine {
   }
 
   returnToTitle(): void {
+    this.recordAbandonedRun();
     this.phase = "title";
     this.captureTimer = 0;
     this.cameraShake = 0;
@@ -657,7 +659,19 @@ export class MonsterChaseEngine {
     }
   }
 
+  /** A run the player restarts or quits still counts toward records. */
+  private recordAbandonedRun(): void {
+    const active =
+      this.phase === "playing" || this.phase === "paused" || this.phase === "capturing";
+    if (active && this.elapsed > 0) this.recordRun();
+  }
+
   private finishRun(): void {
+    this.recordRun();
+    this.phase = "gameover";
+  }
+
+  private recordRun(): void {
     if (this.runSummary) return;
     const previous = this.profile.records;
     const score = Math.floor(this.score);
@@ -681,7 +695,6 @@ export class MonsterChaseEngine {
     this.profile = applyRunToRecords(this.profile, summary);
     this.bestScore = this.profile.records.highestScore;
     this.persistence.saveProfile(this.profile);
-    this.phase = "gameover";
   }
 
   private fillAhead(): void {
