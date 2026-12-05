@@ -15,8 +15,9 @@ Updated December 5, 2026.
 | Coin crediting, upgrades, persistence | IMPLEMENTED | Partly covered by tests |
 | Shop, inventory, records, settings screens | IMPLEMENTED | Full flow not checked item by item |
 | Capture sequence and audio | IMPLEMENTED | |
-| Phone controls and performance | NOT STARTED | Needs real devices |
-| Playtest with 5-10 players | NOT STARTED | |
+| Phone controls and sound | VERIFIED IN BROWSER | Reported fine by playtesters |
+| Lag on some devices | IMPLEMENTED | Smoother entity motion and adaptive resolution; needs retest |
+| Playtest with friends | IN PROGRESS | Runs of about a minute or more; lag reported |
 | Lint warnings and large bundle size | NOT STARTED | |
 
 Phase 1 closes when the phone check and playtest are done and no critical defects remain.
