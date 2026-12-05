@@ -121,11 +121,15 @@ export function ShopPanel({
           className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground transition hover:brightness-110 disabled:cursor-default disabled:bg-secondary disabled:text-secondary-foreground"
         >
           {equipped ? (
-            <><Check className="h-4 w-4" /> Equipped</>
+            <>
+              <Check className="h-4 w-4" /> Equipped
+            </>
           ) : owned ? (
             "Equip"
           ) : (
-            <><ShoppingBag className="h-4 w-4" /> Buy for {item.price}</>
+            <>
+              <ShoppingBag className="h-4 w-4" /> Buy for {item.price}
+            </>
           )}
         </button>
       </article>
@@ -140,19 +144,30 @@ export function ShopPanel({
   ];
 
   return (
-    <PanelShell title="Temple Shop" subtitle="Purchases and equipped cosmetics save immediately." onClose={onClose}>
+    <PanelShell
+      title="Temple Shop"
+      subtitle="Purchases and equipped cosmetics save immediately."
+      onClose={onClose}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Wallet amount={profile.totalCoins} />
         <span className="text-xs text-muted-foreground">Run Coins are already included.</span>
       </div>
-      <div role="tablist" aria-label="Shop categories" className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div
+        role="tablist"
+        aria-label="Shop categories"
+        className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4"
+      >
         {tabs.map((item) => (
           <button
             key={item.id}
             type="button"
             role="tab"
             aria-selected={tab === item.id}
-            onClick={() => { setTab(item.id); setMessage(""); }}
+            onClick={() => {
+              setTab(item.id);
+              setMessage("");
+            }}
             className={`rounded-lg px-3 py-2 text-xs font-semibold transition sm:text-sm ${
               tab === item.id
                 ? "bg-primary text-primary-foreground"
@@ -163,7 +178,14 @@ export function ShopPanel({
           </button>
         ))}
       </div>
-      {message && <p role="status" className="mt-4 rounded-lg border border-primary/35 bg-card px-3 py-2 text-sm text-foreground">{message}</p>}
+      {message && (
+        <p
+          role="status"
+          className="mt-4 rounded-lg border border-primary/35 bg-card px-3 py-2 text-sm text-foreground"
+        >
+          {message}
+        </p>
+      )}
 
       {tab === "consumables" && (
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -171,13 +193,21 @@ export function ShopPanel({
             <article key={item.id} className="rounded-xl border border-border bg-card p-4">
               <div className="flex items-start justify-between gap-2">
                 <h3 className="font-semibold text-foreground">{item.name}</h3>
-                <span className="rounded-md bg-secondary px-2 py-1 text-xs font-bold text-secondary-foreground">Owned {profile.consumables[item.id]}</span>
+                <span className="rounded-md bg-secondary px-2 py-1 text-xs font-bold text-secondary-foreground">
+                  Owned {profile.consumables[item.id]}
+                </span>
               </div>
-              <p className="mt-2 min-h-10 text-xs leading-relaxed text-muted-foreground">{item.description}</p>
-              <p className="mt-2 text-xs text-muted-foreground">Activate in a run with key {item.hotkey}.</p>
+              <p className="mt-2 min-h-10 text-xs leading-relaxed text-muted-foreground">
+                {item.description}
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Activate in a run with key {item.hotkey}.
+              </p>
               <button
                 type="button"
-                onClick={() => transact(onBuyConsumable(item.id), `${item.name} added to inventory`)}
+                onClick={() =>
+                  transact(onBuyConsumable(item.id), `${item.name} added to inventory`)
+                }
                 className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground transition hover:brightness-110"
               >
                 <Coins className="h-4 w-4" /> Buy for {item.price}
@@ -197,17 +227,31 @@ export function ShopPanel({
               <article key={item.id} className="rounded-xl border border-border bg-card p-4">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="font-semibold text-foreground">{item.name}</h3>
-                  <span className="text-xs font-bold text-primary">Level {level}/{item.maxLevel}</span>
+                  <span className="text-xs font-bold text-primary">
+                    Level {level}/{item.maxLevel}
+                  </span>
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{item.description}</p>
+                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                  {item.description}
+                </p>
                 <p className="mt-2 text-xs font-semibold text-safe">{item.effectPerLevelLabel}</p>
                 <button
                   type="button"
                   disabled={maxed}
-                  onClick={() => transact(onBuyUpgrade(item.id), `${item.name} upgraded to level ${level + 1}`)}
+                  onClick={() =>
+                    transact(onBuyUpgrade(item.id), `${item.name} upgraded to level ${level + 1}`)
+                  }
                   className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground transition hover:brightness-110 disabled:cursor-default disabled:bg-secondary disabled:text-secondary-foreground"
                 >
-                  {maxed ? <><Check className="h-4 w-4" /> Max Level</> : <><Coins className="h-4 w-4" /> Upgrade for {price}</>}
+                  {maxed ? (
+                    <>
+                      <Check className="h-4 w-4" /> Max Level
+                    </>
+                  ) : (
+                    <>
+                      <Coins className="h-4 w-4" /> Upgrade for {price}
+                    </>
+                  )}
                 </button>
               </article>
             );
@@ -224,7 +268,13 @@ export function ShopPanel({
   );
 }
 
-export function RecordsPanel({ profile, onClose }: { profile: PlayerProfile; onClose: () => void }) {
+export function RecordsPanel({
+  profile,
+  onClose,
+}: {
+  profile: PlayerProfile;
+  onClose: () => void;
+}) {
   const records = [
     ["Highest Score", profile.records.highestScore.toLocaleString()],
     ["Longest Distance", `${profile.records.longestDistance.toLocaleString()} m`],
@@ -235,10 +285,17 @@ export function RecordsPanel({ profile, onClose }: { profile: PlayerProfile; onC
     ["Total Obstacles Avoided", profile.records.totalObstaclesAvoided.toLocaleString()],
   ];
   return (
-    <PanelShell title="Highest Record" subtitle="Your persistent temple-running records." onClose={onClose}>
+    <PanelShell
+      title="Highest Record"
+      subtitle="Your persistent temple-running records."
+      onClose={onClose}
+    >
       <div className="grid gap-2 sm:grid-cols-2">
         {records.map(([label, value]) => (
-          <div key={label} className="flex items-center justify-between rounded-xl border border-border bg-card p-4">
+          <div
+            key={label}
+            className="flex items-center justify-between rounded-xl border border-border bg-card p-4"
+          >
             <span className="text-sm text-muted-foreground">{label}</span>
             <strong className="font-display text-lg text-foreground">{value}</strong>
           </div>
@@ -246,23 +303,39 @@ export function RecordsPanel({ profile, onClose }: { profile: PlayerProfile; onC
       </div>
       <p className="mt-5 flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
         <Lock className="mt-0.5 h-4 w-4 shrink-0" />
-        Records and wallet are stored in this browser on this device only. They are not synced to a cross-device account.
+        Records and wallet are stored in this browser on this device only. They are not synced to a
+        cross-device account.
       </p>
     </PanelShell>
   );
 }
 
-export function InventoryPanel({ profile, onClose }: { profile: PlayerProfile; onClose: () => void }) {
+export function InventoryPanel({
+  profile,
+  onClose,
+}: {
+  profile: PlayerProfile;
+  onClose: () => void;
+}) {
   const player = PLAYER_COSMETICS.find((item) => item.id === profile.equippedPlayerCosmetic);
   const monster = MONSTER_COSMETICS.find((item) => item.id === profile.equippedMonsterCosmetic);
   return (
-    <PanelShell title="Inventory" subtitle="Owned items, permanent upgrades, and equipped looks." onClose={onClose}>
+    <PanelShell
+      title="Inventory"
+      subtitle="Owned items, permanent upgrades, and equipped looks."
+      onClose={onClose}
+    >
       <Wallet amount={profile.totalCoins} />
       <h3 className="mt-6 font-display text-lg font-bold text-foreground">Consumables</h3>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {CONSUMABLE_CATALOG.map((item) => (
-          <div key={item.id} className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2.5 text-sm">
-            <span className="text-foreground">{item.name} <span className="text-muted-foreground">[{item.hotkey}]</span></span>
+          <div
+            key={item.id}
+            className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2.5 text-sm"
+          >
+            <span className="text-foreground">
+              {item.name} <span className="text-muted-foreground">[{item.hotkey}]</span>
+            </span>
             <strong className="text-primary">×{profile.consumables[item.id]}</strong>
           </div>
         ))}
@@ -270,16 +343,25 @@ export function InventoryPanel({ profile, onClose }: { profile: PlayerProfile; o
       <h3 className="mt-6 font-display text-lg font-bold text-foreground">Permanent Upgrades</h3>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {UPGRADE_CATALOG.map((item) => (
-          <div key={item.id} className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2.5 text-sm">
+          <div
+            key={item.id}
+            className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2.5 text-sm"
+          >
             <span className="text-foreground">{item.name}</span>
-            <strong className="text-primary">{profile.upgrades[item.id]}/{item.maxLevel}</strong>
+            <strong className="text-primary">
+              {profile.upgrades[item.id]}/{item.maxLevel}
+            </strong>
           </div>
         ))}
       </div>
       <h3 className="mt-6 font-display text-lg font-bold text-foreground">Equipped Cosmetics</h3>
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        <div className="rounded-lg border border-border bg-card px-3 py-3 text-sm text-foreground">Player: <strong>{player?.name ?? "Temple Explorer"}</strong></div>
-        <div className="rounded-lg border border-border bg-card px-3 py-3 text-sm text-foreground">Monster: <strong>{monster?.name ?? "Temple Stalker"}</strong></div>
+        <div className="rounded-lg border border-border bg-card px-3 py-3 text-sm text-foreground">
+          Player: <strong>{player?.name ?? "Temple Explorer"}</strong>
+        </div>
+        <div className="rounded-lg border border-border bg-card px-3 py-3 text-sm text-foreground">
+          Monster: <strong>{monster?.name ?? "Temple Stalker"}</strong>
+        </div>
       </div>
     </PanelShell>
   );

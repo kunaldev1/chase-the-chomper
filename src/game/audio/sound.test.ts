@@ -4,10 +4,14 @@ import type { SimEvents } from "../sim/types";
 
 class FakeParam {
   value = 0;
-  setValueAtTime = vi.fn((value: number) => { this.value = value; });
+  setValueAtTime = vi.fn((value: number) => {
+    this.value = value;
+  });
   // A ramp is scheduled for later, so it must not overwrite the current value.
   exponentialRampToValueAtTime = vi.fn();
-  setTargetAtTime = vi.fn((value: number) => { this.value = value; });
+  setTargetAtTime = vi.fn((value: number) => {
+    this.value = value;
+  });
   cancelScheduledValues = vi.fn();
 }
 
@@ -25,7 +29,9 @@ class FakeOscillator extends FakeNode {
   type = "sine";
   onended: (() => void) | null = null;
   start = vi.fn();
-  stop = vi.fn(() => { this.onended?.(); });
+  stop = vi.fn(() => {
+    this.onended?.();
+  });
 }
 
 class FakeCompressor extends FakeNode {
@@ -55,7 +61,9 @@ class FakeAudioContext {
   createDynamicsCompressor(): FakeCompressor {
     return new FakeCompressor();
   }
-  resume = vi.fn(async () => { this.state = "running"; });
+  resume = vi.fn(async () => {
+    this.state = "running";
+  });
 }
 
 function installAudioContext(context: FakeAudioContext) {
@@ -123,7 +131,12 @@ describe("sound lifecycle and settings", () => {
     context.state = "suspended";
     const constructor = installAudioContext(context);
     const sound = new SoundEngine();
-    sound.configure({ soundEnabled: true, volume: 0.4, reduceShake: false, reduceJumpscare: false });
+    sound.configure({
+      soundEnabled: true,
+      volume: 0.4,
+      reduceShake: false,
+      reduceJumpscare: false,
+    });
     sound.unlock();
     sound.unlock();
 
@@ -140,7 +153,12 @@ describe("sound lifecycle and settings", () => {
     const context = new FakeAudioContext();
     installAudioContext(context);
     const sound = new SoundEngine();
-    sound.configure({ soundEnabled: false, volume: 0.75, reduceShake: false, reduceJumpscare: true });
+    sound.configure({
+      soundEnabled: false,
+      volume: 0.75,
+      reduceShake: false,
+      reduceJumpscare: true,
+    });
     sound.unlock();
     sound.playCaptureImpact();
     expect(context.oscillators).toHaveLength(0);
@@ -155,7 +173,12 @@ describe("sound lifecycle and settings", () => {
     expect(context.gains[0]?.gain.setTargetAtTime).toHaveBeenLastCalledWith(0.5, 1, 0.015);
     expect(context.gains[1]?.gain.value).toBe(0.14);
 
-    sound.configure({ soundEnabled: false, volume: 0.5, reduceShake: false, reduceJumpscare: true });
+    sound.configure({
+      soundEnabled: false,
+      volume: 0.5,
+      reduceShake: false,
+      reduceJumpscare: true,
+    });
     expect(context.gains[0]?.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 1, 0.015);
   });
 
@@ -163,7 +186,12 @@ describe("sound lifecycle and settings", () => {
     const context = new FakeAudioContext();
     installAudioContext(context);
     const sound = new SoundEngine();
-    sound.configure({ soundEnabled: true, volume: 0.75, reduceShake: false, reduceJumpscare: false });
+    sound.configure({
+      soundEnabled: true,
+      volume: 0.75,
+      reduceShake: false,
+      reduceJumpscare: false,
+    });
     sound.unlock();
     sound.updatePursuitAudio(0.4, "critical", 20);
     expect(context.oscillators).toHaveLength(0);

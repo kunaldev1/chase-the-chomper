@@ -2,14 +2,7 @@ export type GamePhase = "title" | "playing" | "paused" | "capturing" | "gameover
 
 export type LaneIndex = -1 | 0 | 1;
 
-export type ObstacleKind =
-  | "barrier"
-  | "rock"
-  | "log"
-  | "gap"
-  | "overhead"
-  | "moving"
-  | "fire";
+export type ObstacleKind = "barrier" | "rock" | "log" | "gap" | "overhead" | "moving" | "fire";
 
 export type PowerupKind = "invincibility" | "repellent" | "magnet" | "multiplier" | "speedBoost";
 

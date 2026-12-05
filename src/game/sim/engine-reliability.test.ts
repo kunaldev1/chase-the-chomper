@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MonsterChaseEngine } from "./engine";
-import {
-  GAME_CONFIG,
-  type LaneIndex,
-  type ObstacleEntity,
-  type ObstacleKind,
-} from "./types";
+import { GAME_CONFIG, type LaneIndex, type ObstacleEntity, type ObstacleKind } from "./types";
 import { PersistenceService, type StorageAdapter } from "../storage/persistence";
 
 class MemoryStorage implements StorageAdapter {
@@ -186,12 +181,15 @@ describe("pause, restart, capture, and persistent progression", () => {
 });
 
 describe("obstacle collision and protection boundaries", () => {
-  it.each(["log", "rock", "fire", "gap"] as const)("jumping clears %s at the designed height", (kind) => {
-    const { engine } = createEngine(20);
-    engine.playerY = 1;
-    engine.obstacles = [obstacle(kind)];
-    expect(engine.step(1 / 60).hitObstacle).toBe(false);
-  });
+  it.each(["log", "rock", "fire", "gap"] as const)(
+    "jumping clears %s at the designed height",
+    (kind) => {
+      const { engine } = createEngine(20);
+      engine.playerY = 1;
+      engine.obstacles = [obstacle(kind)];
+      expect(engine.step(1 / 60).hitObstacle).toBe(false);
+    },
+  );
 
   it("requires a slide for overhead beams", () => {
     const sliding = createEngine(21).engine;
@@ -401,7 +399,11 @@ describe("seeded procedural obstacle fairness", () => {
           const movingRow = row.obstacles.some((entry) => entry.kind === "moving");
           expect(row.obstacles.length).toBeLessThanOrEqual(3);
           const openLanes = ([-1, 0, 1] as LaneIndex[]).filter(
-            (lane) => movingRow || row.obstacles.filter((e) => e.lane === lane).every((e) => e.kind === "log" || e.kind === "overhead"),
+            (lane) =>
+              movingRow ||
+              row.obstacles
+                .filter((e) => e.lane === lane)
+                .every((e) => e.kind === "log" || e.kind === "overhead"),
           );
           expect(openLanes.length).toBeGreaterThan(0);
           reachableLanes = new Set(

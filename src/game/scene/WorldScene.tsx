@@ -210,11 +210,7 @@ function ObstacleView({ obs }: { obs: ObstacleEntity }) {
           </mesh>
           <mesh position={[0, 0.72, 0]}>
             <coneGeometry args={[0.62, 1.15, 7]} />
-            <meshStandardMaterial
-              color="#ff9922"
-              emissive="#ff4500"
-              emissiveIntensity={2.6}
-            />
+            <meshStandardMaterial color="#ff9922" emissive="#ff4500" emissiveIntensity={2.6} />
           </mesh>
         </group>
       );
@@ -325,8 +321,20 @@ function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProp
       {/* Local IBL Environment (no external CDN HDR) */}
       <Environment>
         <Lightformer intensity={1.8} color="#93c5fd" position={[0, 12, -10]} scale={[24, 12, 1]} />
-        <Lightformer intensity={1.1} color="#f59e0b" position={[-8, 3, -5]} rotation-y={Math.PI / 2} scale={[16, 4, 1]} />
-        <Lightformer intensity={1.1} color="#f59e0b" position={[8, 3, -5]} rotation-y={-Math.PI / 2} scale={[16, 4, 1]} />
+        <Lightformer
+          intensity={1.1}
+          color="#f59e0b"
+          position={[-8, 3, -5]}
+          rotation-y={Math.PI / 2}
+          scale={[16, 4, 1]}
+        />
+        <Lightformer
+          intensity={1.1}
+          color="#f59e0b"
+          position={[8, 3, -5]}
+          rotation-y={-Math.PI / 2}
+          scale={[16, 4, 1]}
+        />
       </Environment>
 
       {/* Moonlight + subtle ambient fill */}
@@ -358,11 +366,7 @@ function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProp
 
       {/* Coins */}
       {coins.map((c) => (
-        <mesh
-          key={c.id}
-          position={[c.x, c.y, c.z]}
-          rotation={[Math.PI / 2, 0, spin + c.id * 0.3]}
-        >
+        <mesh key={c.id} position={[c.x, c.y, c.z]} rotation={[Math.PI / 2, 0, spin + c.id * 0.3]}>
           <cylinderGeometry args={[0.38, 0.38, 0.1, 12]} />
           <meshStandardMaterial
             color="#fbbf24"

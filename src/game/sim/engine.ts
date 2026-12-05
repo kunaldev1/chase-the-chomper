@@ -509,8 +509,7 @@ export class MonsterChaseEngine {
           const recoveryMultiplier = 1 + this.profile.upgrades.monsterRecovery * 0.2;
           this.monsterTargetDistance = Math.min(
             GAME_CONFIG.MONSTER_MAX_DIST,
-            this.monsterTargetDistance +
-              GAME_CONFIG.MONSTER_CLEAN_RECOVERY * recoveryMultiplier,
+            this.monsterTargetDistance + GAME_CONFIG.MONSTER_CLEAN_RECOVERY * recoveryMultiplier,
           );
         }
       }
@@ -556,8 +555,7 @@ export class MonsterChaseEngine {
       );
     } else {
       // Slight constant tension; clean running slowly pushes back.
-      const pressure =
-        this.cleanStreak >= 5 ? -1.4 : GAME_CONFIG.MONSTER_PASSIVE_PRESSURE;
+      const pressure = this.cleanStreak >= 5 ? -1.4 : GAME_CONFIG.MONSTER_PASSIVE_PRESSURE;
       this.monsterTargetDistance = Math.max(
         0,
         Math.min(GAME_CONFIG.MONSTER_MAX_DIST, this.monsterTargetDistance - pressure * dt),
@@ -633,7 +631,10 @@ export class MonsterChaseEngine {
     const penalizedDistance = Math.max(0, distanceBeforeHit - (basePenalty + compound));
     // A first mistake leaves a brief recovery chance; rapid follow-up hits remain lethal.
     this.monsterTargetDistance = isFirstHit
-      ? Math.min(distanceBeforeHit, Math.max(GAME_CONFIG.MONSTER_FIRST_HIT_FLOOR, penalizedDistance))
+      ? Math.min(
+          distanceBeforeHit,
+          Math.max(GAME_CONFIG.MONSTER_FIRST_HIT_FLOOR, penalizedDistance),
+        )
       : penalizedDistance;
   }
 
@@ -702,9 +703,7 @@ export class MonsterChaseEngine {
     const lanes: LaneIndex[] = [-1, 0, 1];
     // The designated route never jumps across all three lanes between adjacent rows.
     // At maximum speed the minimum 15m spacing still allows over 0.44s for that move.
-    const reachableLanes = lanes.filter(
-      (lane) => Math.abs(lane - this.previousSafeLane) <= 1,
-    );
+    const reachableLanes = lanes.filter((lane) => Math.abs(lane - this.previousSafeLane) <= 1);
     const safeLane = reachableLanes[this.randInt(0, reachableLanes.length - 1)] ?? 0;
     this.previousSafeLane = safeLane;
 
