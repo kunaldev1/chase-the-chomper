@@ -28,7 +28,8 @@ Phase 1 closes when the phone check and playtest are done and no critical defect
 |---|---|---|
 | Match rules and room messages (`src/escape`) | TESTED | |
 | Cloudflare server (`server/`) | IMPLEMENTED | Not yet run or deployed |
-| Game screen, controls and map | NOT STARTED | |
+| Game screen, controls and map (`src/escape/client`) | IMPLEMENTED | Needs a playtest |
+| Server deployment | NOT STARTED | |
 
 Scope:
 

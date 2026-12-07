@@ -19,6 +19,8 @@ import { soundEngine } from "@/game/audio/sound";
 import { WorldScene } from "@/game/scene/WorldScene";
 import { GameHUD } from "@/game/ui/GameHUD";
 import { GameOverlays } from "@/game/ui/GameOverlays";
+import { cleanRoomCode, getServerUrl } from "@/escape/client/connection";
+import { EscapeScreen } from "@/escape/client/EscapeScreen";
 
 export const Route = createFileRoute("/")({
   ssr: false,
@@ -56,6 +58,12 @@ function MonsterChasePage() {
   const [showInventory, setShowInventory] = useState(false);
   const [sceneReady, setSceneReady] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [escapeServer] = useState(getServerUrl);
+  // A link ending in ?room=CODE opens Escape Hunt directly.
+  const [invitedCode] = useState(() =>
+    cleanRoomCode(new URLSearchParams(window.location.search).get("room") ?? ""),
+  );
+  const [showEscape, setShowEscape] = useState(() => invitedCode.length > 0);
 
   useEffect(() => {
     soundEngine.configure(settings);
@@ -301,6 +309,20 @@ function MonsterChasePage() {
     };
   }, [engine, handleStart, syncFromEngine]);
 
+  // The 3D runner is unmounted meanwhile, which saves battery and frame time on phones.
+  if (showEscape && escapeServer) {
+    return (
+      <EscapeScreen
+        serverUrl={escapeServer}
+        initialCode={invitedCode}
+        onExit={() => {
+          setSceneReady(false);
+          setShowEscape(false);
+        }}
+      />
+    );
+  }
+
   return (
     <main
       className="fixed inset-0 h-screen w-screen overflow-hidden bg-background"
@@ -346,6 +368,7 @@ function MonsterChasePage() {
         showRecords={showRecords}
         showInventory={showInventory}
         onStart={handleStart}
+        onEscapeHunt={escapeServer ? () => setShowEscape(true) : undefined}
         onResume={handleResume}
         onRestart={handleStart}
         onMainMenu={handleMainMenu}

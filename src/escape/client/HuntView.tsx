@@ -1,0 +1,143 @@
+import type { PointerEvent, ReactNode } from "react";
+import { ESCAPE_CONFIG as C } from "../config";
+import type { Ability, MatchView } from "../match";
+import type { Control } from "./input";
+import { TempleMap } from "./TempleMap";
+import { button } from "./styles";
+import { useControls } from "./useControls";
+
+const ABILITIES: ReadonlyArray<{ kind: Ability; label: string }> = [
+  { kind: "attack", label: "Attack" },
+  { kind: "burst", label: "Sprint Burst" },
+  { kind: "roar", label: "Roar" },
+];
+
+function HoldButton({
+  label,
+  control,
+  onChange,
+  children,
+}: {
+  label: string;
+  control: Control;
+  onChange: (control: Control, pressed: boolean) => void;
+  children: ReactNode;
+}) {
+  const press = (event: PointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    onChange(control, true);
+  };
+  const release = () => onChange(control, false);
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onPointerDown={press}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`${button} min-h-12 min-w-12 touch-none select-none active:bg-primary`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function objectiveText(view: MatchView, isMonster: boolean, status: string): string {
+  if (view.phase === "preparing") {
+    return isMonster ? "You are the MONSTER. Wait for the hunt." : "You are a SURVIVOR. Get ready!";
+  }
+  if (status === "downed") return "You are down. A teammate can rescue you.";
+  if (status === "captured") return "You were captured. Watch your team.";
+  if (status === "escaped") return "You escaped!";
+  if (isMonster) return "Hunt the survivors before they escape.";
+  return view.gateOpen
+    ? "Gate open: run to it!"
+    : "Stand still at a mechanism and hold Use. Stand still in a bush to hide.";
+}
+
+export function HuntView({
+  view,
+  send,
+}: {
+  view: MatchView;
+  send: (message: Record<string, unknown>) => void;
+}) {
+  const me = view.players.find((p) => p.id === view.you);
+  const isMonster = me?.role === "monster";
+  const controls = useControls(send, view.phase);
+  const minutes = Math.floor(view.timeLeft / 60);
+  const seconds = String(view.timeLeft % 60).padStart(2, "0");
+
+  return (
+    <div className="flex h-full w-full flex-col items-center gap-2">
+      <div className="text-center text-sm text-foreground">
+        <strong className="mr-2 font-display text-xl">
+          {minutes}:{seconds}
+        </strong>
+        {objectiveText(view, isMonster, me?.status ?? "active")}
+        {!isMonster && (
+          <span className="ml-2 text-muted-foreground">
+            Stamina {Math.round((view.stamina / C.STAMINA_SECONDS) * 100)}%
+          </span>
+        )}
+      </div>
+      <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+        <TempleMap view={view} />
+      </div>
+      <div className="flex w-full max-w-3xl items-end justify-between gap-3">
+        <div className="grid grid-cols-3 gap-1">
+          <span />
+          <HoldButton label="Move up" control="up" onChange={controls.set}>
+            ▲
+          </HoldButton>
+          <span />
+          <HoldButton label="Move left" control="left" onChange={controls.set}>
+            ◀
+          </HoldButton>
+          <HoldButton label="Move down" control="down" onChange={controls.set}>
+            ▼
+          </HoldButton>
+          <HoldButton label="Move right" control="right" onChange={controls.set}>
+            ▶
+          </HoldButton>
+        </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          {isMonster ? (
+            ABILITIES.map(({ kind, label }) => {
+              const wait = Math.ceil(view.cooldowns?.[kind] ?? 0);
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  disabled={wait > 0 || view.phase !== "hunting"}
+                  onPointerDown={() => controls.ability(kind)}
+                  className={`${button} min-h-12 touch-none select-none`}
+                >
+                  {label}
+                  {wait > 0 ? ` ${wait}s` : ""}
+                </button>
+              );
+            })
+          ) : (
+            <>
+              <HoldButton label="Sprint" control="sprint" onChange={controls.set}>
+                Sprint
+              </HoldButton>
+              <HoldButton label="Use" control="interact" onChange={controls.set}>
+                Use
+              </HoldButton>
+            </>
+          )}
+        </div>
+      </div>
+      <p className="hidden text-xs text-muted-foreground sm:block">
+        {isMonster
+          ? "Move: WASD or arrows · Space attack · Q burst · R roar"
+          : "Move: WASD or arrows · Shift sprint · hold E to use or rescue"}
+      </p>
+    </div>
+  );
+}

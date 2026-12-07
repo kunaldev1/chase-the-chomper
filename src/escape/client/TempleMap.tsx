@@ -1,0 +1,111 @@
+import { useEffect, useRef } from "react";
+import { ESCAPE_CONFIG as C, TEMPLE_MAP, type Point } from "../config";
+import type { MatchView } from "../match";
+
+const SCALE = 20;
+const WIDTH = C.MAP_HALF_WIDTH * 2 * SCALE;
+const HEIGHT = C.MAP_HALF_DEPTH * 2 * SCALE;
+const toCanvas = (p: Point) => ({
+  x: (p.x + C.MAP_HALF_WIDTH) * SCALE,
+  y: (p.z + C.MAP_HALF_DEPTH) * SCALE,
+});
+
+function circle(ctx: CanvasRenderingContext2D, at: Point, radius: number, color: string) {
+  const { x, y } = toCanvas(at);
+  ctx.beginPath();
+  ctx.arc(x, y, radius * SCALE, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function ring(ctx: CanvasRenderingContext2D, at: Point, radius: number, progress: number) {
+  const { x, y } = toCanvas(at);
+  ctx.beginPath();
+  ctx.arc(x, y, radius * SCALE, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = "#fbbf24";
+  ctx.stroke();
+}
+
+function label(ctx: CanvasRenderingContext2D, at: Point, text: string) {
+  const { x, y } = toCanvas(at);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "bold 16px sans-serif";
+  ctx.textAlign = "center";
+  // Keep labels near the edges inside the picture.
+  ctx.fillText(text, x, Math.max(16, y - 22));
+}
+
+function draw(ctx: CanvasRenderingContext2D, view: MatchView, shown: Map<string, Point>) {
+  ctx.fillStyle = "#16201e";
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+  for (const spot of TEMPLE_MAP.hidingSpots) circle(ctx, spot, 1.2, "#1f4d33");
+  TEMPLE_MAP.mechanisms.forEach((spot, i) => {
+    const progress = view.mechanisms[i] ?? 0;
+    circle(ctx, spot, 0.9, progress >= 1 ? "#10b981" : "#64748b");
+    ring(ctx, spot, 1.3, progress);
+    label(ctx, spot, `Mechanism ${Math.floor(progress * 100)}%`);
+  });
+  circle(ctx, TEMPLE_MAP.gate, 1.4, view.gateOpen ? "#fbbf24" : "#475569");
+  label(ctx, TEMPLE_MAP.gate, view.gateOpen ? "GATE OPEN" : "Gate");
+
+  for (const player of view.players) {
+    const at = shown.get(player.id);
+    if (!at || player.status === "escaped" || player.status === "captured") continue;
+    const mine = player.id === view.you;
+    const color =
+      player.role === "monster" ? "#ef4444" : player.status === "downed" ? "#f97316" : "#38bdf8";
+    ctx.globalAlpha = player.hidden ? 0.55 : 1;
+    if (mine) circle(ctx, at, 0.85, "#ffffff");
+    circle(ctx, at, player.role === "monster" ? 0.9 : 0.65, color);
+    ctx.globalAlpha = 1;
+    if (player.status === "downed") ring(ctx, at, 1, player.rescue);
+    label(ctx, at, mine ? "You" : player.name);
+  }
+}
+
+/** Top-down view. Positions are eased between the server's updates so movement looks smooth. */
+export function TempleMap({ view }: { view: MatchView }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  useEffect(() => {
+    const shown = new Map<string, Point>();
+    let frame = 0;
+    let last = performance.now();
+    const render = (now: number) => {
+      const blend = 1 - Math.exp(-18 * Math.min(0.1, (now - last) / 1000));
+      last = now;
+      const current = viewRef.current;
+      for (const player of current.players) {
+        const target = player.position;
+        if (!target) {
+          shown.delete(player.id);
+          continue;
+        }
+        const from = shown.get(player.id) ?? target;
+        shown.set(player.id, {
+          x: from.x + (target.x - from.x) * blend,
+          z: from.z + (target.z - from.z) * blend,
+        });
+      }
+      const ctx = canvasRef.current?.getContext("2d");
+      if (ctx) draw(ctx, current, shown);
+      frame = requestAnimationFrame(render);
+    };
+    frame = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={WIDTH}
+      height={HEIGHT}
+      aria-label="Temple map"
+      className="max-h-full w-full max-w-3xl rounded-xl border border-border object-contain"
+    />
+  );
+}

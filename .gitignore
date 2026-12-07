@@ -8,6 +8,8 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+# This project locks dependencies with bun.lock
+package-lock.json
 dist
 dist-ssr
 .output
