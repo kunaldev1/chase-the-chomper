@@ -1,10 +1,10 @@
 export const ESCAPE_CONFIG = {
   MIN_PLAYERS: 3,
   MAX_PLAYERS: 6,
-  MAP_HALF_WIDTH: 20,
-  MAP_HALF_DEPTH: 15,
+  MAP_HALF_WIDTH: 32,
+  MAP_HALF_DEPTH: 24,
   PREPARE_SECONDS: 15,
-  HUNT_SECONDS: 360,
+  HUNT_SECONDS: 420,
   SURVIVOR_SPEED: 4,
   SURVIVOR_SPRINT_SPEED: 6,
   MONSTER_SPEED: 5,
@@ -15,7 +15,7 @@ export const ESCAPE_CONFIG = {
   ATTACK_COOLDOWN: 2,
   BURST_SECONDS: 3,
   BURST_COOLDOWN: 14,
-  ROAR_RANGE: 14,
+  ROAR_RANGE: 20,
   ROAR_REVEAL_SECONDS: 3,
   ROAR_COOLDOWN: 20,
   INTERACT_RANGE: 2,
@@ -25,7 +25,7 @@ export const ESCAPE_CONFIG = {
   RESCUE_PROTECTION_SECONDS: 3,
   MAX_DOWNS: 2,
   HIDE_DETECT_RANGE: 2,
-  MONSTER_SIGHT_RANGE: 12,
+  MONSTER_SIGHT_RANGE: 14,
   RECONNECT_GRACE_SECONDS: 30,
   PLAYER_RADIUS: 0.5,
 } as const;
@@ -37,36 +37,67 @@ export interface Point {
 
 export interface Collider extends Point {
   r: number;
-  kind: "pillar" | "rock" | "altar";
+  kind: "pillar" | "rock" | "altar" | "tree";
 }
 
 /** Solid objects. The server stops players walking through them, and the 3D scene draws them. */
 export const COLLIDERS: readonly Collider[] = [
-  { x: -8, z: 4, r: 0.8, kind: "pillar" },
-  { x: 8, z: 4, r: 0.8, kind: "pillar" },
-  { x: -8, z: -4, r: 0.8, kind: "pillar" },
-  { x: 8, z: -4, r: 0.8, kind: "pillar" },
-  { x: 0, z: 1, r: 1.6, kind: "altar" },
-  { x: -3.5, z: -7, r: 1, kind: "rock" },
-  { x: 3.5, z: 7, r: 1, kind: "rock" },
-  { x: -14, z: 1, r: 1.3, kind: "rock" },
-  { x: 14, z: 1, r: 1.3, kind: "rock" },
-  { x: -10, z: -11, r: 1.2, kind: "rock" },
-  { x: 11, z: -12, r: 1.2, kind: "rock" },
+  // The temple in the middle: pillars around an altar.
+  { x: -8, z: 5, r: 0.8, kind: "pillar" },
+  { x: 8, z: 5, r: 0.8, kind: "pillar" },
+  { x: -8, z: -5, r: 0.8, kind: "pillar" },
+  { x: 8, z: -5, r: 0.8, kind: "pillar" },
+  { x: 0, z: 0, r: 1.6, kind: "altar" },
+  // Ruined pillars in the outer courtyard.
+  { x: -18, z: 10, r: 0.8, kind: "pillar" },
+  { x: 18, z: 10, r: 0.8, kind: "pillar" },
+  { x: -18, z: -12, r: 0.8, kind: "pillar" },
+  { x: 18, z: -12, r: 0.8, kind: "pillar" },
+  // Boulders.
+  { x: -4, z: -11, r: 1, kind: "rock" },
+  { x: 4, z: 12, r: 1, kind: "rock" },
+  { x: -22, z: 0, r: 1.4, kind: "rock" },
+  { x: 22, z: 1, r: 1.4, kind: "rock" },
+  { x: -13, z: -18, r: 1.2, kind: "rock" },
+  { x: 14, z: -19, r: 1.2, kind: "rock" },
+  { x: -26, z: 15, r: 1.3, kind: "rock" },
+  { x: 25, z: 16, r: 1.3, kind: "rock" },
+  { x: -11, z: 16, r: 1.1, kind: "rock" },
+  { x: 12, z: -8, r: 1.1, kind: "rock" },
+  // Old trees growing inside the ruins.
+  { x: -13, z: -6, r: 0.55, kind: "tree" },
+  { x: 14, z: -3, r: 0.55, kind: "tree" },
+  { x: -23, z: -14, r: 0.55, kind: "tree" },
+  { x: 23, z: -15, r: 0.55, kind: "tree" },
+  { x: -28, z: 5, r: 0.55, kind: "tree" },
+  { x: 28, z: 6, r: 0.55, kind: "tree" },
+  { x: -20, z: 19, r: 0.55, kind: "tree" },
+  { x: 20, z: 20, r: 0.55, kind: "tree" },
+  { x: -6, z: -17, r: 0.55, kind: "tree" },
+  { x: 7, z: 17, r: 0.55, kind: "tree" },
 ];
 
 export const TEMPLE_MAP = {
-  monsterSpawn: { x: 0, z: -12 },
-  survivorSpawn: { x: 0, z: 12 },
+  monsterSpawn: { x: 0, z: -19 },
+  survivorSpawn: { x: 0, z: 19 },
   mechanisms: [
-    { x: -15, z: -6 },
-    { x: 15, z: -6 },
+    { x: -26, z: -8 },
+    { x: 26, z: -8 },
   ],
-  gate: { x: 0, z: 14.5 },
+  gate: { x: 0, z: 23 },
+  /** Bushes. Stand still in one to hide. */
   hidingSpots: [
-    { x: -12, z: 8 },
-    { x: 12, z: 8 },
-    { x: -5, z: -2 },
-    { x: 6, z: -9 },
+    { x: -22, z: 12 },
+    { x: 22, z: 12 },
+    { x: -13, z: 12 },
+    { x: 13, z: 9 },
+    { x: -5, z: -7 },
+    { x: 6, z: -6 },
+    { x: -19, z: -5 },
+    { x: 19, z: -4 },
+    { x: -10, z: -15 },
+    { x: 11, z: -14 },
+    { x: -27, z: -2 },
+    { x: 27, z: -1 },
   ],
 } as const satisfies Record<string, Point | readonly Point[]>;

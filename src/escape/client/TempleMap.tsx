@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { COLLIDERS, ESCAPE_CONFIG as C, TEMPLE_MAP, type Point } from "../config";
 import type { MatchView } from "../match";
+import type { CameraAngles } from "./world/shared";
 
-const SCALE = 20;
+const SCALE = 12;
 const WIDTH = C.MAP_HALF_WIDTH * 2 * SCALE;
 const HEIGHT = C.MAP_HALF_DEPTH * 2 * SCALE;
 const toCanvas = (p: Point) => ({
@@ -22,7 +23,7 @@ function ring(ctx: CanvasRenderingContext2D, at: Point, radius: number, progress
   const { x, y } = toCanvas(at);
   ctx.beginPath();
   ctx.arc(x, y, radius * SCALE, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
-  ctx.lineWidth = 5;
+  ctx.lineWidth = 4;
   ctx.strokeStyle = "#fbbf24";
   ctx.stroke();
 }
@@ -30,13 +31,31 @@ function ring(ctx: CanvasRenderingContext2D, at: Point, radius: number, progress
 function label(ctx: CanvasRenderingContext2D, at: Point, text: string) {
   const { x, y } = toCanvas(at);
   ctx.fillStyle = "#e2e8f0";
-  ctx.font = "bold 16px sans-serif";
+  ctx.font = "bold 22px sans-serif";
   ctx.textAlign = "center";
   // Keep labels near the edges inside the picture.
-  ctx.fillText(text, x, Math.max(16, y - 22));
+  ctx.fillText(text, x, Math.max(22, y - 18));
 }
 
-function draw(ctx: CanvasRenderingContext2D, view: MatchView, shown: Map<string, Point>) {
+/** A cone showing which way you are looking. */
+function lookCone(ctx: CanvasRenderingContext2D, at: Point, camera: CameraAngles) {
+  const { x, y } = toCanvas(at);
+  const half = (camera.fov * Math.PI) / 360;
+  const centre = Math.atan2(-Math.cos(camera.yaw), -Math.sin(camera.yaw));
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.arc(x, y, 7 * SCALE, centre - half, centre + half);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255,255,255,0.18)";
+  ctx.fill();
+}
+
+function draw(
+  ctx: CanvasRenderingContext2D,
+  view: MatchView,
+  shown: Map<string, Point>,
+  camera?: CameraAngles,
+) {
   ctx.fillStyle = "#16201e";
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
@@ -58,6 +77,7 @@ function draw(ctx: CanvasRenderingContext2D, view: MatchView, shown: Map<string,
     const color =
       player.role === "monster" ? "#ef4444" : player.status === "downed" ? "#f97316" : "#38bdf8";
     ctx.globalAlpha = player.hidden ? 0.55 : 1;
+    if (mine && camera) lookCone(ctx, at, camera);
     if (mine) circle(ctx, at, 0.85, "#ffffff");
     circle(ctx, at, player.role === "monster" ? 0.9 : 0.65, color);
     ctx.globalAlpha = 1;
@@ -67,7 +87,15 @@ function draw(ctx: CanvasRenderingContext2D, view: MatchView, shown: Map<string,
 }
 
 /** Top-down view. Positions are eased between the server's updates so movement looks smooth. */
-export function TempleMap({ view, className = "" }: { view: MatchView; className?: string }) {
+export function TempleMap({
+  view,
+  camera,
+  className = "",
+}: {
+  view: MatchView;
+  camera?: RefObject<CameraAngles>;
+  className?: string;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -93,12 +121,12 @@ export function TempleMap({ view, className = "" }: { view: MatchView; className
         });
       }
       const ctx = canvasRef.current?.getContext("2d");
-      if (ctx) draw(ctx, current, shown);
+      if (ctx) draw(ctx, current, shown, camera?.current);
       frame = requestAnimationFrame(render);
     };
     frame = requestAnimationFrame(render);
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [camera]);
 
   return (
     <canvas

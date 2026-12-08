@@ -6,13 +6,16 @@ export interface Shown {
   speed: number;
 }
 
-/** How the player is looking at the temple. Changed by dragging; read every frame. */
+/** How the player is looking around. Changed by dragging, scrolling and pinching; read every frame. */
 export interface CameraAngles {
-  /** Turn around the player, in radians. 0 looks toward the far end of the temple. */
+  /** Turn left and right, in radians. 0 looks toward the far end of the map (negative z). */
   yaw: number;
-  /** Height angle above the ground, in radians. */
+  /** Look up (positive) or down (negative), in radians. */
   pitch: number;
+  /** Field of view in degrees. Smaller means zoomed in. */
+  fov: number;
 }
 
-export const DEFAULT_CAMERA: CameraAngles = { yaw: 0, pitch: 0.8 };
-export const PITCH_LIMITS = { min: 0.35, max: 1.3 } as const;
+export const DEFAULT_CAMERA: CameraAngles = { yaw: 0, pitch: -0.05, fov: 70 };
+export const PITCH_LIMITS = { min: -1.2, max: 1.2 } as const;
+export const FOV_LIMITS = { min: 30, max: 95 } as const;

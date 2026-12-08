@@ -104,7 +104,7 @@ describe("hunt", () => {
     const { match, monster, survivors } = hunting();
     const p = survivors[0]!;
     place(monster, { x: -5, z: -9 });
-    place(p, TEMPLE_MAP.hidingSpots[2]!);
+    place(p, TEMPLE_MAP.hidingSpots[6]!);
     run(match, 0.1);
     const seen = () => match.viewFor(monster.id).players.find((v) => v.id === p.id)!.position;
     expect(seen()).toBeNull();
@@ -166,10 +166,10 @@ describe("solid objects", () => {
 
   it("stops a player walking through a pillar", () => {
     const { match, survivors } = hunting();
-    const p = place(survivors[0]!, { x: -8, z: 7 });
+    const pillar = COLLIDERS[0]!;
+    const p = place(survivors[0]!, { x: pillar.x, z: pillar.z + 3 });
     match.setInput(p.id, { x: 0, z: -1, sprint: false, interact: false });
     run(match, 3);
-    const pillar = COLLIDERS[0]!;
     expect(Math.hypot(p.x - pillar.x, p.z - pillar.z)).toBeGreaterThanOrEqual(
       pillar.r + C.PLAYER_RADIUS - 1e-6,
     );

@@ -80,6 +80,27 @@ function Altar({ at }: { at: Collider }) {
   );
 }
 
+function SolidTree({ at, seed }: { at: Collider; seed: number }) {
+  const random = seededRandom(seed);
+  const size = 1.1 + random() * 0.5;
+  return (
+    <group position={[at.x, 0, at.z]} rotation={[0, random() * 6, 0]} scale={size}>
+      <mesh castShadow receiveShadow position={[0, 1.7, 0]}>
+        <cylinderGeometry args={[0.3, 0.5, 3.4, 7]} />
+        <meshStandardMaterial color="#3b2a1c" roughness={1} flatShading />
+      </mesh>
+      <mesh castShadow position={[0, 4.4, 0]}>
+        <coneGeometry args={[2, 3.8, 7]} />
+        <meshStandardMaterial color="#1f4a2a" roughness={1} flatShading />
+      </mesh>
+      <mesh castShadow position={[0, 6.2, 0]}>
+        <coneGeometry args={[1.5, 3, 7]} />
+        <meshStandardMaterial color="#235230" roughness={1} flatShading />
+      </mesh>
+    </group>
+  );
+}
+
 export function SolidProps() {
   return (
     <>
@@ -88,6 +109,8 @@ export function SolidProps() {
           <Pillar key={i} at={c} broken={i % 2 === 1} />
         ) : c.kind === "altar" ? (
           <Altar key={i} at={c} />
+        ) : c.kind === "tree" ? (
+          <SolidTree key={i} at={c} seed={i + 11} />
         ) : (
           <Rock key={i} at={c} seed={i + 3} />
         ),
@@ -159,15 +182,23 @@ export function Bushes({
 }
 
 const TORCHES = [
-  { x: -3.4, z: 13 },
-  { x: 3.4, z: 13 },
-  { x: -12, z: -9 },
-  { x: 12, z: -9 },
-  { x: -11, z: 8 },
-  { x: 11, z: 8 },
+  { x: -3.6, z: 21.5 },
+  { x: 3.6, z: 21.5 },
+  { x: -5, z: 16 },
+  { x: 5, z: 16 },
+  { x: -11, z: 2 },
+  { x: 11, z: 2 },
+  { x: -11, z: -8 },
+  { x: 11, z: -8 },
+  { x: -23, z: -5 },
+  { x: 23, z: -5 },
+  { x: -29, z: -10 },
+  { x: 29, z: -10 },
+  { x: -5, z: -17 },
+  { x: 5, z: -17 },
 ] as const;
-/** Only the first few torches also light the scene, to keep phones smooth. */
-const LIT_TORCHES = 4;
+/** Real light is expensive, so only a few lights exist and they move to the torches nearest to you. */
+const LIGHT_COUNT = 4;
 
 export function Torches() {
   const flames = useRef<Array<THREE.Mesh | null>>([]);
@@ -176,12 +207,21 @@ export function Torches() {
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
+    const flicker = (i: number) =>
+      0.85 + Math.sin(t * 11 + offsets[i]!) * 0.1 + Math.sin(t * 23 + i) * 0.05;
     TORCHES.forEach((_, i) => {
-      const flicker = 0.85 + Math.sin(t * 11 + offsets[i]!) * 0.1 + Math.sin(t * 23 + i) * 0.05;
-      const flame = flames.current[i];
-      if (flame) flame.scale.set(flicker, 0.9 + flicker * 0.3, flicker);
-      const light = lights.current[i];
-      if (light) light.intensity = 14 * flicker;
+      const f = flicker(i);
+      flames.current[i]?.scale.set(f, 0.9 + f * 0.3, f);
+    });
+    const { x, z } = state.camera.position;
+    const nearest = TORCHES.map((torch, i) => ({ i, d: Math.hypot(torch.x - x, torch.z - z) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, LIGHT_COUNT);
+    nearest.forEach(({ i }, slot) => {
+      const light = lights.current[slot];
+      if (!light) return;
+      light.position.set(TORCHES[i]!.x, 2.4, TORCHES[i]!.z);
+      light.intensity = 14 * flicker(i);
     });
   });
 
@@ -206,18 +246,19 @@ export function Torches() {
             <coneGeometry args={[0.2, 0.6, 7]} />
             <meshStandardMaterial color="#ffb347" emissive="#ff7a1a" emissiveIntensity={2.5} />
           </mesh>
-          {i < LIT_TORCHES && (
-            <pointLight
-              ref={(el) => {
-                lights.current[i] = el;
-              }}
-              position={[0, 2.4, 0]}
-              color="#ff9a3c"
-              distance={16}
-              decay={2}
-            />
-          )}
         </group>
+      ))}
+      {Array.from({ length: LIGHT_COUNT }, (_, slot) => (
+        <pointLight
+          key={slot}
+          ref={(el) => {
+            lights.current[slot] = el;
+          }}
+          color="#ff9a3c"
+          distance={16}
+          decay={2}
+          intensity={0}
+        />
       ))}
     </>
   );

@@ -1,9 +1,9 @@
-import { useRef, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import { ESCAPE_CONFIG as C } from "../config";
 import type { Ability, MatchView } from "../match";
 import type { Control } from "./input";
 import { TempleMap } from "./TempleMap";
-import { DEFAULT_CAMERA, PITCH_LIMITS, type CameraAngles } from "./world/shared";
+import { DEFAULT_CAMERA, FOV_LIMITS, PITCH_LIMITS, type CameraAngles } from "./world/shared";
 import { World3D } from "./world/World3D";
 import { button } from "./styles";
 import { useControls } from "./useControls";
@@ -71,33 +71,79 @@ export function HuntView({
   const isMonster = me?.role === "monster";
   const angles = useRef<CameraAngles>({ ...DEFAULT_CAMERA });
   const controls = useControls(send, view.phase, angles);
-  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const oriented = useRef(false);
 
-  // Dragging anywhere on the world (mouse or finger) turns the camera.
+  // Face the middle of the temple when the match starts: the monster spawns on the opposite side.
+  useEffect(() => {
+    if (!me || oriented.current) return;
+    oriented.current = true;
+    angles.current.yaw = me.role === "monster" ? Math.PI : 0;
+  }, [me]);
+
+  const zoomBy = (factor: number) => {
+    angles.current.fov = Math.min(
+      FOV_LIMITS.max,
+      Math.max(FOV_LIMITS.min, angles.current.fov * factor),
+    );
+  };
+
+  // One finger or the mouse turns the view; two fingers pinch to zoom.
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
-    const start = drag.current;
-    if (!start || start.id !== event.pointerId) return;
-    angles.current.yaw -= (event.clientX - start.x) * 0.008;
-    angles.current.pitch = Math.min(
-      PITCH_LIMITS.max,
-      Math.max(PITCH_LIMITS.min, angles.current.pitch + (event.clientY - start.y) * 0.005),
-    );
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    controls.refresh();
+    const points = pointers.current;
+    const before = points.get(event.pointerId);
+    if (!before) return;
+    const after = { x: event.clientX, y: event.clientY };
+    if (points.size >= 2) {
+      const other = [...points.entries()].find(([id]) => id !== event.pointerId)?.[1];
+      if (other) {
+        const was = Math.hypot(before.x - other.x, before.y - other.y);
+        const now = Math.hypot(after.x - other.x, after.y - other.y);
+        if (was > 0 && now > 0) zoomBy(was / now);
+      }
+    } else {
+      angles.current.yaw -= (after.x - before.x) * 0.006 * (angles.current.fov / 70);
+      angles.current.pitch = Math.min(
+        PITCH_LIMITS.max,
+        Math.max(
+          PITCH_LIMITS.min,
+          angles.current.pitch - (after.y - before.y) * 0.005 * (angles.current.fov / 70),
+        ),
+      );
+      controls.refresh();
+    }
+    points.set(event.pointerId, after);
   };
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
-    if (drag.current?.id === event.pointerId) drag.current = null;
+    pointers.current.delete(event.pointerId);
   };
+
+  // The mouse wheel zooms. It needs a non-passive listener so the page does not scroll.
+  useEffect(() => {
+    const element = surface.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      angles.current.fov = Math.min(
+        FOV_LIMITS.max,
+        Math.max(FOV_LIMITS.min, angles.current.fov + event.deltaY * 0.04),
+      );
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, []);
   const minutes = Math.floor(view.timeLeft / 60);
   const seconds = String(view.timeLeft % 60).padStart(2, "0");
 
   return (
     <div className="relative h-full min-h-[26rem] w-full overflow-hidden rounded-xl">
       <div
+        ref={surface}
         className="absolute inset-0 cursor-grab touch-none active:cursor-grabbing"
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
@@ -120,9 +166,13 @@ export function HuntView({
           )}
         </div>
       </div>
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <span className="h-1.5 w-1.5 rounded-full bg-white/70 shadow" />
+      </div>
       <TempleMap
         view={view}
-        className="pointer-events-none absolute right-2 top-14 w-32 opacity-85"
+        camera={angles}
+        className="pointer-events-none absolute right-2 top-14 w-36 opacity-85 sm:w-48"
       />
       <div className="absolute inset-x-0 bottom-2 flex flex-col items-center gap-1 px-2">
         <div className="flex w-full max-w-3xl items-end justify-between gap-3">
@@ -173,8 +223,8 @@ export function HuntView({
         </div>
         <p className="hidden rounded bg-black/45 px-2 text-xs text-muted-foreground sm:block">
           {isMonster
-            ? "Move: WASD or arrows · Drag to turn the camera · Space attack · Q burst · R roar"
-            : "Move: WASD or arrows · Drag to turn the camera · Shift sprint · hold E to use or rescue"}
+            ? "Move: WASD or arrows · Drag to look · wheel or pinch to zoom · Space attack · Q burst · R roar"
+            : "Move: WASD or arrows · Drag to look · wheel or pinch to zoom · Shift sprint · hold E to use or rescue"}
         </p>
       </div>
     </div>

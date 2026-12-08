@@ -4,13 +4,14 @@ import { Instances, type Item } from "./Instances";
 import { seededRandom } from "./random";
 import { makeGrassTexture, makeStoneTexture } from "./textures";
 
-const COURTYARD = { halfWidth: 13, halfDepth: 10 };
 const STONE_PATCHES = [
-  { x: 0, z: 0, width: COURTYARD.halfWidth * 2, depth: COURTYARD.halfDepth * 2 },
-  { x: 0, z: 12.6, width: 6, depth: 5.2 },
-  { x: 0, z: -12.6, width: 6, depth: 5.2 },
-  { x: -16, z: -6, width: 7, depth: 6 },
-  { x: 16, z: -6, width: 7, depth: 6 },
+  { x: 0, z: 0, width: 34, depth: 22 },
+  { x: 0, z: 15.5, width: 5, depth: 9 },
+  { x: 0, z: 22, width: 9, depth: 6 },
+  { x: 0, z: -14.5, width: 5, depth: 7 },
+  { x: 0, z: -19, width: 9, depth: 6 },
+  { x: -26, z: -8, width: 9, depth: 8 },
+  { x: 26, z: -8, width: 9, depth: 8 },
 ];
 
 const inStone = (x: number, z: number, margin: number) =>
@@ -21,9 +22,9 @@ const inStone = (x: number, z: number, margin: number) =>
 function buildGrass(): Item[] {
   const random = seededRandom(5);
   const items: Item[] = [];
-  while (items.length < 3200) {
-    const x = (random() - 0.5) * 54;
-    const z = (random() - 0.5) * 42;
+  while (items.length < 5200) {
+    const x = (random() - 0.5) * 70;
+    const z = (random() - 0.5) * 54;
     if (inStone(x, z, 0.3)) continue;
     const height = 0.7 + random() * 1.1;
     items.push({
@@ -68,10 +69,10 @@ function buildTrees(): { trunks: Item[]; crowns: Item[]; upper: Item[] } {
   const trunks: Item[] = [];
   const crowns: Item[] = [];
   const upper: Item[] = [];
-  while (trunks.length < 90) {
-    const x = (random() - 0.5) * 100;
-    const z = (random() - 0.5) * 80;
-    if (Math.abs(x) < 25 && Math.abs(z) < 19.5) continue;
+  while (trunks.length < 150) {
+    const x = (random() - 0.5) * 150;
+    const z = (random() - 0.5) * 120;
+    if (Math.abs(x) < 38 && Math.abs(z) < 30) continue;
     const size = 0.8 + random() * 1.0;
     const green = `hsl(${105 + random() * 30} 40% ${12 + random() * 10}%)`;
     trunks.push({ position: [x, 1.6 * size, z], scale: [size, size, size], color: "#3b2a1c" });

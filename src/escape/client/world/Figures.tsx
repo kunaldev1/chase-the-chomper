@@ -157,13 +157,14 @@ export function Figure({
     const player = view.players.find((p) => p.id === id);
     const visible =
       !!player?.position && player.status !== "escaped" && player.status !== "captured";
-    group.visible = visible;
-    if (labelRef.current !== visible) {
-      labelRef.current = visible;
-      setLabelShown(visible);
-    }
+    // You never see your own body: the camera is inside it.
+    group.visible = visible && id !== view.you;
     if (!player || !player.position || !visible) {
       map.delete(id);
+      if (labelRef.current) {
+        labelRef.current = false;
+        setLabelShown(false);
+      }
       return;
     }
 
@@ -181,6 +182,15 @@ export function Figure({
 
     group.position.set(nextX, 0, nextZ);
     inner.rotation.y = heading;
+
+    // Names only show on nearby players, so the screen stays clear.
+    const mine = map.get(view.you);
+    const closeEnough =
+      !!mine && id !== view.you && Math.hypot(mine.x - nextX, mine.z - nextZ) < 20;
+    if (labelRef.current !== closeEnough) {
+      labelRef.current = closeEnough;
+      setLabelShown(closeEnough);
+    }
 
     const downed = player.status === "downed";
     cycle.current += speed * dt * 1.7;
