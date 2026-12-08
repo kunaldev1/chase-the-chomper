@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { ESCAPE_CONFIG as C } from "../config";
 import type { Ability, MatchView } from "../match";
 import type { Control } from "./input";
@@ -71,7 +71,12 @@ export function HuntView({
   const isMonster = me?.role === "monster";
   const angles = useRef<CameraAngles>({ ...DEFAULT_CAMERA });
   const controls = useControls(send, view.phase, angles);
+  const controlsRef = useRef(controls);
+  controlsRef.current = controls;
+  const isMonsterRef = useRef(isMonster);
+  isMonsterRef.current = isMonster;
   const surface = useRef<HTMLDivElement>(null);
+  const [locked, setLocked] = useState(false);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const oriented = useRef(false);
 
@@ -91,10 +96,12 @@ export function HuntView({
 
   // One finger or the mouse turns the view; two fingers pinch to zoom.
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (document.pointerLockElement) return;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (document.pointerLockElement) return;
     const points = pointers.current;
     const before = points.get(event.pointerId);
     if (!before) return;
@@ -122,6 +129,59 @@ export function HuntView({
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
     pointers.current.delete(event.pointerId);
   };
+
+  // Tab locks the mouse to the game: the cursor turns into a red cross and moving the mouse turns
+  // the camera. Left click attacks (monster) or uses things (survivor). Tab or Esc lets go.
+  useEffect(() => {
+    const element = surface.current;
+    if (!element) return;
+    const isLocked = () => document.pointerLockElement === element;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.code !== "Tab") return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (isLocked()) document.exitPointerLock();
+      else void Promise.resolve(element.requestPointerLock()).catch(() => undefined);
+    };
+    const onChange = () => {
+      setLocked(isLocked());
+      if (!isLocked()) controlsRef.current.set("interact", false);
+    };
+    const onMove = (event: MouseEvent) => {
+      if (!isLocked()) return;
+      // Some browsers report one huge jump when the lock starts; ignore it.
+      if (Math.abs(event.movementX) > 250 || Math.abs(event.movementY) > 250) return;
+      const slow = angles.current.fov / 70;
+      angles.current.yaw -= event.movementX * 0.0025 * slow;
+      angles.current.pitch = Math.min(
+        PITCH_LIMITS.max,
+        Math.max(PITCH_LIMITS.min, angles.current.pitch - event.movementY * 0.0022 * slow),
+      );
+      controlsRef.current.refresh();
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!isLocked() || event.button !== 0) return;
+      const pressed = event.type === "mousedown";
+      if (isMonsterRef.current) {
+        if (pressed) controlsRef.current.ability("attack");
+      } else {
+        controlsRef.current.set("interact", pressed);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerlockchange", onChange);
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mousedown", onClick);
+    document.addEventListener("mouseup", onClick);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerlockchange", onChange);
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("mouseup", onClick);
+      if (isLocked()) document.exitPointerLock();
+    };
+  }, []);
 
   // The mouse wheel zooms. It needs a non-passive listener so the page does not scroll.
   useEffect(() => {
@@ -167,7 +227,14 @@ export function HuntView({
         </div>
       </div>
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <span className="h-1.5 w-1.5 rounded-full bg-white/70 shadow" />
+        {locked ? (
+          <span aria-label="Red cross cursor" className="relative h-7 w-7">
+            <span className="absolute left-1/2 top-0 h-full w-0.5 -translate-x-1/2 bg-red-500 shadow" />
+            <span className="absolute left-0 top-1/2 h-0.5 w-full -translate-y-1/2 bg-red-500 shadow" />
+          </span>
+        ) : (
+          <span className="h-1.5 w-1.5 rounded-full bg-white/70 shadow" />
+        )}
       </div>
       <TempleMap
         view={view}
@@ -223,8 +290,8 @@ export function HuntView({
         </div>
         <p className="hidden rounded bg-black/45 px-2 text-xs text-muted-foreground sm:block">
           {isMonster
-            ? "Move: WASD or arrows · Drag to look · wheel or pinch to zoom · Space attack · Q burst · R roar"
-            : "Move: WASD or arrows · Drag to look · wheel or pinch to zoom · Shift sprint · hold E to use or rescue"}
+            ? "Move: WASD or arrows · Drag or press Tab to look · wheel or pinch to zoom · Space attack · Q burst · R roar"
+            : "Move: WASD or arrows · Drag or press Tab to look · wheel or pinch to zoom · Shift sprint · hold E to use or rescue"}
         </p>
       </div>
     </div>
