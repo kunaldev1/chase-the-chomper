@@ -28,7 +28,9 @@ Phase 1 closes when the phone check and playtest are done and no critical defect
 |---|---|---|
 | Match rules and room messages (`src/escape`) | TESTED | |
 | Cloudflare server (`server/`) | IMPLEMENTED | Not yet run or deployed |
-| Game screen, controls and map (`src/escape/client`) | IMPLEMENTED | Needs a playtest |
+| Game screen, controls and minimap (`src/escape/client`) | IMPLEMENTED | Needs a playtest |
+| 3D temple scene (`src/escape/client/world`) | IMPLEMENTED | Not yet seen running; needs a look on desktop and phone |
+| Solid pillars, rocks and altar (server collisions) | TESTED | |
 | Server deployment | NOT STARTED | |
 
 Scope:

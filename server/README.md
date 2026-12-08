@@ -22,4 +22,4 @@ Messages sent by a client:
 - `{"type":"ability","ability":"attack"}` (or `burst`, `roar`; monster only)
 
 The server replies with `{"type":"state","state":{...}}` or `{"type":"error","reason":"..."}`.
-The game screen lives in `src/escape/client`.
+The game screen lives in `src/escape/client`, and its 3D scene in `src/escape/client/world`.

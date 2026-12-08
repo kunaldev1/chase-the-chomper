@@ -3,6 +3,7 @@ import { ESCAPE_CONFIG as C } from "../config";
 import type { Ability, MatchView } from "../match";
 import type { Control } from "./input";
 import { TempleMap } from "./TempleMap";
+import { World3D } from "./world/World3D";
 import { button } from "./styles";
 import { useControls } from "./useControls";
 
@@ -72,72 +73,80 @@ export function HuntView({
   const seconds = String(view.timeLeft % 60).padStart(2, "0");
 
   return (
-    <div className="flex h-full w-full flex-col items-center gap-2">
-      <div className="text-center text-sm text-foreground">
-        <strong className="mr-2 font-display text-xl">
-          {minutes}:{seconds}
-        </strong>
-        {objectiveText(view, isMonster, me?.status ?? "active")}
-        {!isMonster && (
-          <span className="ml-2 text-muted-foreground">
-            Stamina {Math.round((view.stamina / C.STAMINA_SECONDS) * 100)}%
-          </span>
-        )}
+    <div className="relative h-full min-h-[26rem] w-full overflow-hidden rounded-xl">
+      <div className="absolute inset-0">
+        <World3D view={view} />
       </div>
-      <div className="flex min-h-0 w-full flex-1 items-center justify-center">
-        <TempleMap view={view} />
-      </div>
-      <div className="flex w-full max-w-3xl items-end justify-between gap-3">
-        <div className="grid grid-cols-3 gap-1">
-          <span />
-          <HoldButton label="Move up" control="up" onChange={controls.set}>
-            ▲
-          </HoldButton>
-          <span />
-          <HoldButton label="Move left" control="left" onChange={controls.set}>
-            ◀
-          </HoldButton>
-          <HoldButton label="Move down" control="down" onChange={controls.set}>
-            ▼
-          </HoldButton>
-          <HoldButton label="Move right" control="right" onChange={controls.set}>
-            ▶
-          </HoldButton>
-        </div>
-        <div className="flex flex-wrap justify-end gap-2">
-          {isMonster ? (
-            ABILITIES.map(({ kind, label }) => {
-              const wait = Math.ceil(view.cooldowns?.[kind] ?? 0);
-              return (
-                <button
-                  key={kind}
-                  type="button"
-                  disabled={wait > 0 || view.phase !== "hunting"}
-                  onPointerDown={() => controls.ability(kind)}
-                  className={`${button} min-h-12 touch-none select-none`}
-                >
-                  {label}
-                  {wait > 0 ? ` ${wait}s` : ""}
-                </button>
-              );
-            })
-          ) : (
-            <>
-              <HoldButton label="Sprint" control="sprint" onChange={controls.set}>
-                Sprint
-              </HoldButton>
-              <HoldButton label="Use" control="interact" onChange={controls.set}>
-                Use
-              </HoldButton>
-            </>
+      <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center px-2">
+        <div className="rounded-xl bg-black/55 px-3 py-1.5 text-center text-sm text-foreground">
+          <strong className="mr-2 font-display text-xl">
+            {minutes}:{seconds}
+          </strong>
+          {objectiveText(view, isMonster, me?.status ?? "active")}
+          {!isMonster && (
+            <span className="ml-2 text-muted-foreground">
+              Stamina {Math.round((view.stamina / C.STAMINA_SECONDS) * 100)}%
+            </span>
           )}
         </div>
       </div>
-      <p className="hidden text-xs text-muted-foreground sm:block">
-        {isMonster
-          ? "Move: WASD or arrows · Space attack · Q burst · R roar"
-          : "Move: WASD or arrows · Shift sprint · hold E to use or rescue"}
-      </p>
+      <TempleMap
+        view={view}
+        className="pointer-events-none absolute right-2 top-14 w-32 opacity-85"
+      />
+      <div className="absolute inset-x-0 bottom-2 flex flex-col items-center gap-1 px-2">
+        <div className="flex w-full max-w-3xl items-end justify-between gap-3">
+          <div className="grid grid-cols-3 gap-1">
+            <span />
+            <HoldButton label="Move up" control="up" onChange={controls.set}>
+              ▲
+            </HoldButton>
+            <span />
+            <HoldButton label="Move left" control="left" onChange={controls.set}>
+              ◀
+            </HoldButton>
+            <HoldButton label="Move down" control="down" onChange={controls.set}>
+              ▼
+            </HoldButton>
+            <HoldButton label="Move right" control="right" onChange={controls.set}>
+              ▶
+            </HoldButton>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            {isMonster ? (
+              ABILITIES.map(({ kind, label }) => {
+                const wait = Math.ceil(view.cooldowns?.[kind] ?? 0);
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    disabled={wait > 0 || view.phase !== "hunting"}
+                    onPointerDown={() => controls.ability(kind)}
+                    className={`${button} min-h-12 touch-none select-none`}
+                  >
+                    {label}
+                    {wait > 0 ? ` ${wait}s` : ""}
+                  </button>
+                );
+              })
+            ) : (
+              <>
+                <HoldButton label="Sprint" control="sprint" onChange={controls.set}>
+                  Sprint
+                </HoldButton>
+                <HoldButton label="Use" control="interact" onChange={controls.set}>
+                  Use
+                </HoldButton>
+              </>
+            )}
+          </div>
+        </div>
+        <p className="hidden rounded bg-black/45 px-2 text-xs text-muted-foreground sm:block">
+          {isMonster
+            ? "Move: WASD or arrows · Space attack · Q burst · R roar"
+            : "Move: WASD or arrows · Shift sprint · hold E to use or rescue"}
+        </p>
+      </div>
     </div>
   );
 }

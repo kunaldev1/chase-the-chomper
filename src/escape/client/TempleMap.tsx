@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { ESCAPE_CONFIG as C, TEMPLE_MAP, type Point } from "../config";
+import { COLLIDERS, ESCAPE_CONFIG as C, TEMPLE_MAP, type Point } from "../config";
 import type { MatchView } from "../match";
 
 const SCALE = 20;
@@ -40,6 +40,7 @@ function draw(ctx: CanvasRenderingContext2D, view: MatchView, shown: Map<string,
   ctx.fillStyle = "#16201e";
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
+  for (const solid of COLLIDERS) circle(ctx, solid, solid.r, "#4b5563");
   for (const spot of TEMPLE_MAP.hidingSpots) circle(ctx, spot, 1.2, "#1f4d33");
   TEMPLE_MAP.mechanisms.forEach((spot, i) => {
     const progress = view.mechanisms[i] ?? 0;
@@ -66,7 +67,7 @@ function draw(ctx: CanvasRenderingContext2D, view: MatchView, shown: Map<string,
 }
 
 /** Top-down view. Positions are eased between the server's updates so movement looks smooth. */
-export function TempleMap({ view }: { view: MatchView }) {
+export function TempleMap({ view, className = "" }: { view: MatchView; className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -105,7 +106,7 @@ export function TempleMap({ view }: { view: MatchView }) {
       width={WIDTH}
       height={HEIGHT}
       aria-label="Temple map"
-      className="max-h-full w-full max-w-3xl rounded-xl border border-border object-contain"
+      className={`rounded-xl border border-border object-contain ${className}`}
     />
   );
 }

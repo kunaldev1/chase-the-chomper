@@ -27,12 +27,33 @@ export const ESCAPE_CONFIG = {
   HIDE_DETECT_RANGE: 2,
   MONSTER_SIGHT_RANGE: 12,
   RECONNECT_GRACE_SECONDS: 30,
+  PLAYER_RADIUS: 0.5,
 } as const;
 
 export interface Point {
   x: number;
   z: number;
 }
+
+export interface Collider extends Point {
+  r: number;
+  kind: "pillar" | "rock" | "altar";
+}
+
+/** Solid objects. The server stops players walking through them, and the 3D scene draws them. */
+export const COLLIDERS: readonly Collider[] = [
+  { x: -8, z: 4, r: 0.8, kind: "pillar" },
+  { x: 8, z: 4, r: 0.8, kind: "pillar" },
+  { x: -8, z: -4, r: 0.8, kind: "pillar" },
+  { x: 8, z: -4, r: 0.8, kind: "pillar" },
+  { x: 0, z: 1, r: 1.6, kind: "altar" },
+  { x: -3.5, z: -7, r: 1, kind: "rock" },
+  { x: 3.5, z: 7, r: 1, kind: "rock" },
+  { x: -14, z: 1, r: 1.3, kind: "rock" },
+  { x: 14, z: 1, r: 1.3, kind: "rock" },
+  { x: -10, z: -11, r: 1.2, kind: "rock" },
+  { x: 11, z: -12, r: 1.2, kind: "rock" },
+];
 
 export const TEMPLE_MAP = {
   monsterSpawn: { x: 0, z: -12 },
