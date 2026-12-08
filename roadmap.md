@@ -24,14 +24,14 @@ Phase 1 closes when the phone check and playtest are done and no critical defect
 
 ## Escape Hunt prototype (IN PROGRESS)
 
-| Item                                                    | Status      | Note                                                                                                                                          |
-| ------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Match rules and room messages (`src/escape`)            | TESTED      |                                                                                                                                               |
-| Cloudflare server (`server/`)                           | IMPLEMENTED | Not yet run or deployed                                                                                                                       |
-| Game screen, controls and minimap (`src/escape/client`) | IMPLEMENTED | Needs a playtest                                                                                                                              |
-| 3D temple scene (`src/escape/client/world`)             | IMPLEMENTED | First-person camera (drag to look, wheel or pinch to zoom), 64x48 map with 12 bushes. Not yet seen running; needs a look on desktop and phone |
-| Solid pillars, rocks and altar (server collisions)      | TESTED      |                                                                                                                                               |
-| Server deployment                                       | NOT STARTED |                                                                                                                                               |
+| Item                                                    | Status      | Note                                                                                                                                                                                                           |
+| ------------------------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Match rules and room messages (`src/escape`)            | TESTED      |                                                                                                                                                                                                                |
+| Cloudflare server (`server/`)                           | IMPLEMENTED | Not yet run or deployed                                                                                                                                                                                        |
+| Game screen, controls and minimap (`src/escape/client`) | IMPLEMENTED | Needs a playtest                                                                                                                                                                                               |
+| 3D temple scene (`src/escape/client/world`)             | IMPLEMENTED | First-person camera, 64x48 map, 12 bushes, vault rooms with doors, 6 chests, throwable stones, footsteps and heartbeat, fear effects, rebindable keys. Not yet seen running; needs a look on desktop and phone |
+| Solid pillars, rocks and altar (server collisions)      | TESTED      |                                                                                                                                                                                                                |
+| Server deployment                                       | NOT STARTED |                                                                                                                                                                                                                |
 
 Scope:
 

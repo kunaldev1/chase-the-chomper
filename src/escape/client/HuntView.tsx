@@ -1,7 +1,19 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { ESCAPE_CONFIG as C } from "../config";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
+import { CHESTS, DOORS, ESCAPE_CONFIG as C } from "../config";
 import type { Ability, MatchView } from "../match";
-import type { Control } from "./input";
+import { escapeAudio, beatInterval } from "./audio";
+import { actionForKey, type Control } from "./input";
+import { promptFor } from "./interactions";
+import { SettingsPanel } from "./SettingsPanel";
+import { getSettings, keyLabel } from "./settings";
+import { useSettings } from "./useSettings";
 import { TempleMap } from "./TempleMap";
 import { DEFAULT_CAMERA, FOV_LIMITS, PITCH_LIMITS, type CameraAngles } from "./world/shared";
 import { World3D } from "./world/World3D";
@@ -47,6 +59,39 @@ function HoldButton({
   );
 }
 
+/** Red edges that pulse with the heartbeat when the monster is near; a white flash when stunned. */
+function FearOverlay({
+  fear,
+  monster,
+  stunned,
+}: {
+  fear: number;
+  monster: boolean;
+  stunned: boolean;
+}) {
+  const strength = monster ? 0.25 : Math.min(1, fear * 1.2) ** 1.5;
+  return (
+    <>
+      <style>{`@keyframes escape-pulse{0%,100%{opacity:var(--base)}12%{opacity:calc(var(--base) + 0.25)}30%{opacity:var(--base)}42%{opacity:calc(var(--base) + 0.15)}}`}</style>
+      {strength > 0.01 && (
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={
+            {
+              "--base": strength * 0.75,
+              background:
+                "radial-gradient(ellipse at center, transparent 42%, rgba(150,0,0,0.9) 100%)",
+              animation: monster ? undefined : `escape-pulse ${beatInterval(fear)}s infinite`,
+              opacity: monster ? strength : undefined,
+            } as CSSProperties
+          }
+        />
+      )}
+      {stunned && <div className="pointer-events-none absolute inset-0 bg-sky-200/20" />}
+    </>
+  );
+}
+
 function objectiveText(view: MatchView, isMonster: boolean, status: string): string {
   if (view.phase === "preparing") {
     return isMonster ? "You are the MONSTER. Wait for the hunt." : "You are a SURVIVOR. Get ready!";
@@ -57,7 +102,7 @@ function objectiveText(view: MatchView, isMonster: boolean, status: string): str
   if (isMonster) return "Hunt the survivors before they escape.";
   return view.gateOpen
     ? "Gate open: run to it!"
-    : "Stand still at a mechanism and hold Use. Stand still in a bush to hide.";
+    : "Repair both mechanisms. Search chests for stones. Stand still in a bush to hide.";
 }
 
 export function HuntView({
@@ -70,9 +115,14 @@ export function HuntView({
   const me = view.players.find((p) => p.id === view.you);
   const isMonster = me?.role === "monster";
   const angles = useRef<CameraAngles>({ ...DEFAULT_CAMERA });
-  const controls = useControls(send, view.phase, angles);
+  const settings = useSettings();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const blocked = useRef(false);
+  blocked.current = settingsOpen;
+  const controls = useControls(send, view.phase, angles, blocked);
   const controlsRef = useRef(controls);
   controlsRef.current = controls;
+  const blockedRef = blocked;
   const isMonsterRef = useRef(isMonster);
   isMonsterRef.current = isMonster;
   const surface = useRef<HTMLDivElement>(null);
@@ -114,13 +164,11 @@ export function HuntView({
         if (was > 0 && now > 0) zoomBy(was / now);
       }
     } else {
-      angles.current.yaw -= (after.x - before.x) * 0.006 * (angles.current.fov / 70);
+      const slow = (angles.current.fov / 70) * getSettings().sensitivity;
+      angles.current.yaw -= (after.x - before.x) * 0.006 * slow;
       angles.current.pitch = Math.min(
         PITCH_LIMITS.max,
-        Math.max(
-          PITCH_LIMITS.min,
-          angles.current.pitch - (after.y - before.y) * 0.005 * (angles.current.fov / 70),
-        ),
+        Math.max(PITCH_LIMITS.min, angles.current.pitch - (after.y - before.y) * 0.005 * slow),
       );
       controls.refresh();
     }
@@ -137,7 +185,8 @@ export function HuntView({
     if (!element) return;
     const isLocked = () => document.pointerLockElement === element;
     const onKey = (event: KeyboardEvent) => {
-      if (event.code !== "Tab") return;
+      if (blockedRef.current) return;
+      if (actionForKey(event.code, getSettings().bindings) !== "lock") return;
       event.preventDefault();
       if (event.repeat) return;
       if (isLocked()) document.exitPointerLock();
@@ -151,7 +200,7 @@ export function HuntView({
       if (!isLocked()) return;
       // Some browsers report one huge jump when the lock starts; ignore it.
       if (Math.abs(event.movementX) > 250 || Math.abs(event.movementY) > 250) return;
-      const slow = angles.current.fov / 70;
+      const slow = (angles.current.fov / 70) * getSettings().sensitivity;
       angles.current.yaw -= event.movementX * 0.0025 * slow;
       angles.current.pitch = Math.min(
         PITCH_LIMITS.max,
@@ -160,8 +209,13 @@ export function HuntView({
       controlsRef.current.refresh();
     };
     const onClick = (event: MouseEvent) => {
-      if (!isLocked() || event.button !== 0) return;
+      if (!isLocked()) return;
       const pressed = event.type === "mousedown";
+      if (event.button === 2) {
+        if (pressed && !isMonsterRef.current) controlsRef.current.throwStone();
+        return;
+      }
+      if (event.button !== 0) return;
       if (isMonsterRef.current) {
         if (pressed) controlsRef.current.ability("attack");
       } else {
@@ -197,6 +251,49 @@ export function HuntView({
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
   }, []);
+  // Browsers only start sound after a click or key press.
+  useEffect(() => {
+    const unlock = () => escapeAudio.unlock();
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+  useEffect(() => escapeAudio.setVolume(settings.volume), [settings.volume]);
+
+  // Doors, chests and stones make a sound when their state changes.
+  const lastView = useRef(view);
+  useEffect(() => {
+    const before = lastView.current;
+    lastView.current = view;
+    const at = me?.position;
+    const loudness = (x: number, z: number) =>
+      at ? Math.max(0, 1 - Math.hypot(at.x - x, at.z - z) / 30) : 0.5;
+    view.doors.forEach((door, i) => {
+      if (before.doors[i] && before.doors[i]!.open !== door.open) {
+        escapeAudio.effect("door", 0.8 * loudness(DOORS[i]!.x, DOORS[i]!.z));
+      }
+    });
+    view.chests.forEach((chest, i) => {
+      if (before.chests[i] && !before.chests[i]!.looted && chest.looted) {
+        escapeAudio.effect("chest", 0.8 * loudness(CHESTS[i]!.x, CHESTS[i]!.z));
+      }
+    });
+    if (view.noises.length > before.noises.length) {
+      const noise = view.noises[view.noises.length - 1]!;
+      escapeAudio.effect(noise.from ? "throw" : "thud", 0.7 * loudness(noise.x, noise.z));
+    }
+  }, [view, me]);
+
+  const useKey = keyLabel(settings.bindings.interact);
+  const prompt = settingsOpen ? null : promptFor(view, useKey);
+  const stunned = !!me?.stunned;
+  const key = (action: keyof typeof settings.bindings) => keyLabel(settings.bindings[action]);
+  const hint = isMonster
+    ? `Move: ${key("up")}${key("left")}${key("down")}${key("right")} · ${key("lock")} locks the mouse · wheel or pinch zooms · ${key("attack")} attack · ${key("burst")} burst · ${key("roar")} roar · hold ${key("interact")} for doors`
+    : `Move: ${key("up")}${key("left")}${key("down")}${key("right")} · ${key("lock")} locks the mouse · wheel or pinch zooms · ${key("sprint")} sprint · ${key("throw")} or right click throws · hold ${key("interact")} to use`;
   const minutes = Math.floor(view.timeLeft / 60);
   const seconds = String(view.timeLeft % 60).padStart(2, "0");
 
@@ -226,6 +323,7 @@ export function HuntView({
           )}
         </div>
       </div>
+      <FearOverlay fear={view.fear} monster={isMonster} stunned={stunned} />
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
         {locked ? (
           <span aria-label="Red cross cursor" className="relative h-7 w-7">
@@ -236,6 +334,25 @@ export function HuntView({
           <span className="h-1.5 w-1.5 rounded-full bg-white/70 shadow" />
         )}
       </div>
+      {prompt && (
+        <div className="pointer-events-none absolute inset-x-0 top-[58%] flex justify-center px-2">
+          <span className="rounded bg-black/60 px-3 py-1 text-sm font-semibold text-amber-200">
+            {prompt}
+          </span>
+        </div>
+      )}
+      <button
+        type="button"
+        aria-label="Settings"
+        onClick={() => {
+          if (document.pointerLockElement) document.exitPointerLock();
+          setSettingsOpen(true);
+        }}
+        className={`${button} absolute left-2 top-2 z-10 min-h-10 min-w-10`}
+      >
+        ⚙
+      </button>
+      {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
       <TempleMap
         view={view}
         camera={angles}
@@ -267,7 +384,7 @@ export function HuntView({
                   <button
                     key={kind}
                     type="button"
-                    disabled={wait > 0 || view.phase !== "hunting"}
+                    disabled={wait > 0 || stunned || view.phase !== "hunting"}
                     onPointerDown={() => controls.ability(kind)}
                     className={`${button} min-h-12 touch-none select-none`}
                   >
@@ -275,9 +392,21 @@ export function HuntView({
                     {wait > 0 ? ` ${wait}s` : ""}
                   </button>
                 );
-              })
+              }).concat([
+                <HoldButton key="use" label="Use" control="interact" onChange={controls.set}>
+                  Use
+                </HoldButton>,
+              ])
             ) : (
               <>
+                <button
+                  type="button"
+                  disabled={view.stones <= 0 || view.throwCooldown > 0 || view.phase !== "hunting"}
+                  onPointerDown={() => controls.throwStone()}
+                  className={`${button} min-h-12 touch-none select-none`}
+                >
+                  Throw ({view.stones})
+                </button>
                 <HoldButton label="Sprint" control="sprint" onChange={controls.set}>
                   Sprint
                 </HoldButton>
@@ -289,9 +418,7 @@ export function HuntView({
           </div>
         </div>
         <p className="hidden rounded bg-black/45 px-2 text-xs text-muted-foreground sm:block">
-          {isMonster
-            ? "Move: WASD or arrows · Drag or press Tab to look · wheel or pinch to zoom · Space attack · Q burst · R roar"
-            : "Move: WASD or arrows · Drag or press Tab to look · wheel or pinch to zoom · Shift sprint · hold E to use or rescue"}
+          {hint}
         </p>
       </div>
     </div>

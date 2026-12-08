@@ -4,9 +4,12 @@ import type * as THREE from "three";
 import { PerformanceMonitor, Stars } from "@react-three/drei";
 import type { MatchView } from "../../match";
 import { Figure } from "./Figures";
+import { ThrowEffects } from "./Effects";
 import { Gate, Mechanisms } from "./Objectives";
 import { Bushes, SolidProps, Torches } from "./Props";
 import { FOV_LIMITS, PITCH_LIMITS, type CameraAngles, type Shown } from "./shared";
+import { SoundScape } from "./SoundScape";
+import { Chests, Doors, Walls } from "./Structures";
 import { Terrain } from "./Terrain";
 
 const EYE_HEIGHT = { survivor: 1.65, monster: 2.15, hidden: 0.95, downed: 0.45 };
@@ -49,7 +52,17 @@ function FirstPersonCamera({
     camera.position.set(point.x, eye.current + bob, point.z);
     camera.rotation.order = "YXZ";
     const pitch = Math.min(PITCH_LIMITS.max, Math.max(PITCH_LIMITS.min, angles.current.pitch));
-    camera.rotation.set(pitch, angles.current.yaw, player?.status === "downed" ? 0.25 : 0);
+    // When the monster is near, the view trembles and the fog turns red.
+    const fear = view.fear;
+    const shake = Math.max(0, fear - 0.45) * 0.02;
+    camera.rotation.set(
+      pitch + (Math.random() - 0.5) * shake,
+      angles.current.yaw + (Math.random() - 0.5) * shake,
+      player?.status === "downed" ? 0.25 : 0,
+    );
+    const fog = state.scene.fog as THREE.Fog | null;
+    if (fog)
+      fog.color.setRGB(0.043 + fear * 0.3, 0.078 * (1 - fear * 0.7), 0.133 * (1 - fear * 0.7));
     const fov = Math.min(FOV_LIMITS.max, Math.max(FOV_LIMITS.min, angles.current.fov));
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov += (fov - camera.fov) * (1 - Math.exp(-12 * dt));
@@ -124,6 +137,10 @@ export function World3D({ view, angles }: { view: MatchView; angles: RefObject<C
       <Terrain />
       <SolidProps />
       <Bushes viewRef={viewRef} shown={shown} />
+      <Walls />
+      <Doors viewRef={viewRef} />
+      <Chests viewRef={viewRef} />
+      <ThrowEffects viewRef={viewRef} />
       <Torches />
       <Mechanisms viewRef={viewRef} />
       <Gate viewRef={viewRef} />
@@ -131,6 +148,7 @@ export function World3D({ view, angles }: { view: MatchView; angles: RefObject<C
         <Figure key={player.id} id={player.id} index={index} viewRef={viewRef} shown={shown} />
       ))}
       <FirstPersonCamera viewRef={viewRef} shown={shown} angles={angles} />
+      <SoundScape viewRef={viewRef} shown={shown} angles={angles} />
     </Canvas>
   );
 }

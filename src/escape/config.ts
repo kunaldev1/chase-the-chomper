@@ -28,6 +28,15 @@ export const ESCAPE_CONFIG = {
   MONSTER_SIGHT_RANGE: 14,
   RECONNECT_GRACE_SECONDS: 30,
   PLAYER_RADIUS: 0.5,
+  DOOR_SECONDS: 0.6,
+  CHEST_SECONDS: 3,
+  MAX_STONES: 2,
+  THROW_RANGE: 14,
+  THROW_COOLDOWN: 1,
+  STONE_STUN_SECONDS: 2,
+  NOISE_SECONDS: 4,
+  /** Survivors feel the monster closer than this: the heartbeat and screen effects grow. */
+  TERROR_RANGE: 26,
 } as const;
 
 export interface Point {
@@ -58,8 +67,8 @@ export const COLLIDERS: readonly Collider[] = [
   { x: 4, z: 12, r: 1, kind: "rock" },
   { x: -22, z: 0, r: 1.4, kind: "rock" },
   { x: 22, z: 1, r: 1.4, kind: "rock" },
-  { x: -13, z: -18, r: 1.2, kind: "rock" },
-  { x: 14, z: -19, r: 1.2, kind: "rock" },
+  { x: -12.5, z: -18, r: 1.2, kind: "rock" },
+  { x: 12.5, z: -19.5, r: 1.2, kind: "rock" },
   { x: -26, z: 15, r: 1.3, kind: "rock" },
   { x: 25, z: 16, r: 1.3, kind: "rock" },
   { x: -11, z: 16, r: 1.1, kind: "rock" },
@@ -75,6 +84,53 @@ export const COLLIDERS: readonly Collider[] = [
   { x: 20, z: 20, r: 0.55, kind: "tree" },
   { x: -6, z: -17, r: 0.55, kind: "tree" },
   { x: 7, z: 17, r: 0.55, kind: "tree" },
+];
+
+/** An axis-aligned block: centre and full size. */
+export interface Box extends Point {
+  w: number;
+  d: number;
+}
+
+const VAULT = { halfWidth: 4, halfDepth: 2.5, thickness: 1, doorWidth: 2.4 };
+
+/** A small stone room with one door facing the courtyard (+z). */
+function vault(cx: number, cz: number): { walls: Box[]; door: Box } {
+  const { halfWidth: hw, halfDepth: hd, thickness: t, doorWidth } = VAULT;
+  const piece = hw + t / 2 - doorWidth / 2;
+  const pieceX = (doorWidth / 2 + hw + t / 2) / 2;
+  return {
+    walls: [
+      { x: cx, z: cz - hd, w: hw * 2 + t, d: t },
+      { x: cx - hw, z: cz, w: t, d: hd * 2 },
+      { x: cx + hw, z: cz, w: t, d: hd * 2 },
+      { x: cx - pieceX, z: cz + hd, w: piece, d: t },
+      { x: cx + pieceX, z: cz + hd, w: piece, d: t },
+    ],
+    door: { x: cx, z: cz + hd, w: doorWidth, d: 0.5 },
+  };
+}
+
+const VAULTS = [vault(-20, -20), vault(20, -20)];
+
+/** Fixed walls. The server and the 3D scene both use them. */
+export const WALLS: readonly Box[] = VAULTS.flatMap((v) => v.walls);
+
+/** Doors block the way while closed. Anyone can open or close them with Use. */
+export const DOORS: readonly Box[] = VAULTS.map((v) => v.door);
+
+export interface ChestSpot extends Point {
+  /** How many stones searching it gives. */
+  loot: number;
+}
+
+export const CHESTS: readonly ChestSpot[] = [
+  { x: -20, z: -20.3, loot: 2 },
+  { x: 20, z: -20.3, loot: 2 },
+  { x: -14, z: 1, loot: 1 },
+  { x: 14, z: 2, loot: 1 },
+  { x: -27, z: 21, loot: 1 },
+  { x: 27, z: 21, loot: 1 },
 ];
 
 export const TEMPLE_MAP = {
