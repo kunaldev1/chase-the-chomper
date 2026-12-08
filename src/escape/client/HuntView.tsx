@@ -1,8 +1,9 @@
-import type { PointerEvent, ReactNode } from "react";
+import { useRef, type PointerEvent, type ReactNode } from "react";
 import { ESCAPE_CONFIG as C } from "../config";
 import type { Ability, MatchView } from "../match";
 import type { Control } from "./input";
 import { TempleMap } from "./TempleMap";
+import { DEFAULT_CAMERA, PITCH_LIMITS, type CameraAngles } from "./world/shared";
 import { World3D } from "./world/World3D";
 import { button } from "./styles";
 import { useControls } from "./useControls";
@@ -68,14 +69,43 @@ export function HuntView({
 }) {
   const me = view.players.find((p) => p.id === view.you);
   const isMonster = me?.role === "monster";
-  const controls = useControls(send, view.phase);
+  const angles = useRef<CameraAngles>({ ...DEFAULT_CAMERA });
+  const controls = useControls(send, view.phase, angles);
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+
+  // Dragging anywhere on the world (mouse or finger) turns the camera.
+  const startDrag = (event: PointerEvent<HTMLDivElement>) => {
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+    angles.current.yaw -= (event.clientX - start.x) * 0.008;
+    angles.current.pitch = Math.min(
+      PITCH_LIMITS.max,
+      Math.max(PITCH_LIMITS.min, angles.current.pitch + (event.clientY - start.y) * 0.005),
+    );
+    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    controls.refresh();
+  };
+  const endDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (drag.current?.id === event.pointerId) drag.current = null;
+  };
   const minutes = Math.floor(view.timeLeft / 60);
   const seconds = String(view.timeLeft % 60).padStart(2, "0");
 
   return (
     <div className="relative h-full min-h-[26rem] w-full overflow-hidden rounded-xl">
-      <div className="absolute inset-0">
-        <World3D view={view} />
+      <div
+        className="absolute inset-0 cursor-grab touch-none active:cursor-grabbing"
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <World3D view={view} angles={angles} />
       </div>
       <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center px-2">
         <div className="rounded-xl bg-black/55 px-3 py-1.5 text-center text-sm text-foreground">
@@ -143,8 +173,8 @@ export function HuntView({
         </div>
         <p className="hidden rounded bg-black/45 px-2 text-xs text-muted-foreground sm:block">
           {isMonster
-            ? "Move: WASD or arrows · Space attack · Q burst · R roar"
-            : "Move: WASD or arrows · Shift sprint · hold E to use or rescue"}
+            ? "Move: WASD or arrows · Drag to turn the camera · Space attack · Q burst · R roar"
+            : "Move: WASD or arrows · Drag to turn the camera · Shift sprint · hold E to use or rescue"}
         </p>
       </div>
     </div>

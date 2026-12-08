@@ -5,33 +5,44 @@ import type { MatchView } from "../../match";
 import { Figure } from "./Figures";
 import { Gate, Mechanisms } from "./Objectives";
 import { Bushes, SolidProps, Torches } from "./Props";
-import type { Shown } from "./shared";
+import { PITCH_LIMITS, type CameraAngles, type Shown } from "./shared";
 import { Terrain } from "./Terrain";
 
-/** A fixed-angle camera behind your player, looking toward the far end of the temple. */
+const CAMERA_DISTANCE = 12;
+
+/** Orbits around your player. Drag to turn it; movement keys follow where it faces. */
 function ChaseCamera({
   viewRef,
   shown,
+  angles,
 }: {
   viewRef: RefObject<MatchView>;
   shown: RefObject<Map<string, Shown>>;
+  angles: RefObject<CameraAngles>;
 }) {
   const ready = useRef(false);
   useFrame((state, dt) => {
     const me = viewRef.current ? shown.current?.get(viewRef.current.you) : undefined;
     if (!me) return;
-    const goal = { x: me.x, y: 9.5, z: me.z + 9 };
-    const blend = ready.current ? 1 - Math.exp(-5 * Math.min(dt, 0.1)) : 1;
+    const { yaw } = angles.current;
+    const pitch = Math.min(PITCH_LIMITS.max, Math.max(PITCH_LIMITS.min, angles.current.pitch));
+    const reach = Math.cos(pitch) * CAMERA_DISTANCE;
+    const goalX = me.x + Math.sin(yaw) * reach;
+    const goalY = Math.sin(pitch) * CAMERA_DISTANCE;
+    const goalZ = me.z + Math.cos(yaw) * reach;
+    const blend = ready.current ? 1 - Math.exp(-9 * Math.min(dt, 0.1)) : 1;
     ready.current = true;
-    state.camera.position.x += (goal.x - state.camera.position.x) * blend;
-    state.camera.position.y += (goal.y - state.camera.position.y) * blend;
-    state.camera.position.z += (goal.z - state.camera.position.z) * blend;
-    state.camera.lookAt(state.camera.position.x, 0.6, state.camera.position.z - 9);
+    const camera = state.camera;
+    camera.position.x += (goalX - camera.position.x) * blend;
+    camera.position.y += (goalY - camera.position.y) * blend;
+    camera.position.z += (goalZ - camera.position.z) * blend;
+    // Look a little ahead of the player so they sit lower on the screen.
+    camera.lookAt(me.x - Math.sin(yaw) * 3, 0.8, me.z - Math.cos(yaw) * 3);
   });
   return null;
 }
 
-export function World3D({ view }: { view: MatchView }) {
+export function World3D({ view, angles }: { view: MatchView; angles: RefObject<CameraAngles> }) {
   const viewRef = useRef(view);
   viewRef.current = view;
   const shown = useRef(new Map<string, Shown>());
@@ -78,7 +89,7 @@ export function World3D({ view }: { view: MatchView }) {
       {view.players.map((player, index) => (
         <Figure key={player.id} id={player.id} index={index} viewRef={viewRef} shown={shown} />
       ))}
-      <ChaseCamera viewRef={viewRef} shown={shown} />
+      <ChaseCamera viewRef={viewRef} shown={shown} angles={angles} />
     </Canvas>
   );
 }
