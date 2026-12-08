@@ -1,5 +1,14 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { COLLIDERS, ESCAPE_CONFIG as C, TEMPLE_MAP, type Point } from "../config";
+import {
+  CHESTS,
+  COLLIDERS,
+  DOORS,
+  ESCAPE_CONFIG as C,
+  TEMPLE_MAP,
+  WALLS,
+  type Box,
+  type Point,
+} from "../config";
 import type { MatchView } from "../match";
 import type { CameraAngles } from "./world/shared";
 
@@ -59,7 +68,25 @@ function draw(
   ctx.fillStyle = "#16201e";
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
+  const rect = (box: Box, color: string) => {
+    const { x, y } = toCanvas(box);
+    ctx.fillStyle = color;
+    ctx.fillRect(x - (box.w / 2) * SCALE, y - (box.d / 2) * SCALE, box.w * SCALE, box.d * SCALE);
+  };
   for (const solid of COLLIDERS) circle(ctx, solid, solid.r, "#4b5563");
+  for (const wall of WALLS) rect(wall, "#6b7280");
+  DOORS.forEach((door, i) => rect(door, view.doors[i]?.open ? "#365314" : "#b45309"));
+  CHESTS.forEach((spot, i) =>
+    circle(ctx, spot, 0.6, view.chests[i]?.looted ? "#374151" : "#facc15"),
+  );
+  for (const noise of view.noises) {
+    const { x, y } = toCanvas(noise);
+    ctx.beginPath();
+    ctx.arc(x, y, (0.6 + noise.age * 3) * SCALE, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(253,230,138,0.8)";
+    ctx.stroke();
+  }
   for (const spot of TEMPLE_MAP.hidingSpots) circle(ctx, spot, 1.2, "#1f4d33");
   TEMPLE_MAP.mechanisms.forEach((spot, i) => {
     const progress = view.mechanisms[i] ?? 0;

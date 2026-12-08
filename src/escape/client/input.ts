@@ -1,26 +1,36 @@
-import type { Ability, Input } from "../match";
+import type { Input } from "../match";
+import type { Action, Bindings } from "./settings";
 
 export type Control = "up" | "down" | "left" | "right" | "sprint" | "interact";
 
-export const KEY_CONTROLS: Partial<Record<string, Control>> = {
-  KeyW: "up",
+/** Arrow keys always move, whatever the player rebinds. */
+const ARROWS: Partial<Record<string, Control>> = {
   ArrowUp: "up",
-  KeyS: "down",
   ArrowDown: "down",
-  KeyA: "left",
   ArrowLeft: "left",
-  KeyD: "right",
   ArrowRight: "right",
-  ShiftLeft: "sprint",
-  ShiftRight: "sprint",
-  KeyE: "interact",
 };
 
-export const KEY_ABILITIES: Partial<Record<string, Ability>> = {
-  Space: "attack",
-  KeyQ: "burst",
-  KeyR: "roar",
-};
+const CONTROL_ACTIONS: ReadonlySet<Action> = new Set([
+  "up",
+  "down",
+  "left",
+  "right",
+  "sprint",
+  "interact",
+]);
+
+export const isControl = (action: Action): action is Control => CONTROL_ACTIONS.has(action);
+
+/** Which action a key press means, using the player's own key bindings. */
+export function actionForKey(code: string, bindings: Bindings): Action | undefined {
+  const arrow = ARROWS[code];
+  if (arrow) return arrow;
+  const match = (Object.keys(bindings) as Action[]).find((action) => bindings[action] === code);
+  // The right Shift key sprints when the left one is bound to it.
+  if (!match && code === "ShiftRight" && bindings.sprint === "ShiftLeft") return "sprint";
+  return match;
+}
 
 /** Turns held controls into a world direction, so "up" always means away from the camera. */
 export function toInput(held: ReadonlySet<Control>, yaw = 0): Input {

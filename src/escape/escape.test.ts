@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { COLLIDERS, ESCAPE_CONFIG as C, TEMPLE_MAP, type Point } from "./config";
+import {
+  CHESTS,
+  COLLIDERS,
+  DOORS,
+  ESCAPE_CONFIG as C,
+  TEMPLE_MAP,
+  WALLS,
+  type Point,
+} from "./config";
 import { EscapeMatch, type Player } from "./match";
 import { Room, type Connection } from "./room";
 
@@ -121,7 +129,15 @@ describe("hunt", () => {
 });
 
 describe("solid objects", () => {
+  // Doors can always be opened, so only fixed walls count here.
+  const clearOfWalls = (p: Point, margin: number) =>
+    WALLS.every((w) => {
+      const nearX = Math.max(w.x - w.w / 2, Math.min(w.x + w.w / 2, p.x));
+      const nearZ = Math.max(w.z - w.d / 2, Math.min(w.z + w.d / 2, p.z));
+      return Math.hypot(p.x - nearX, p.z - nearZ) >= C.PLAYER_RADIUS + margin;
+    });
   const free = (p: Point, margin: number) =>
+    clearOfWalls(p, margin) &&
     COLLIDERS.every((c) => Math.hypot(p.x - c.x, p.z - c.z) >= c.r + C.PLAYER_RADIUS + margin);
 
   it("keeps spawns, mechanisms, the gate and hiding spots clear", () => {
@@ -130,6 +146,7 @@ describe("solid objects", () => {
       TEMPLE_MAP.gate,
       ...TEMPLE_MAP.mechanisms,
       ...TEMPLE_MAP.hidingSpots,
+      ...CHESTS,
       ...[-3, -1.5, 0, 1.5, 3].map((x) => ({ x, z: TEMPLE_MAP.survivorSpawn.z })),
     ];
     for (const p of points) expect(free(p, 0.3)).toBe(true);
@@ -157,7 +174,12 @@ describe("solid objects", () => {
       seen.add(key);
       queue.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
     }
-    for (const goal of [TEMPLE_MAP.gate, TEMPLE_MAP.monsterSpawn, ...TEMPLE_MAP.mechanisms]) {
+    for (const goal of [
+      TEMPLE_MAP.gate,
+      TEMPLE_MAP.monsterSpawn,
+      ...TEMPLE_MAP.mechanisms,
+      ...CHESTS,
+    ]) {
       const i = Math.round((goal.x + C.MAP_HALF_WIDTH) / step);
       const j = Math.round((goal.z + C.MAP_HALF_DEPTH) / step);
       expect(seen.has(`${i},${j}`)).toBe(true);
@@ -174,6 +196,104 @@ describe("solid objects", () => {
       pillar.r + C.PLAYER_RADIUS - 1e-6,
     );
     expect(p.z).toBeGreaterThan(pillar.z);
+  });
+});
+
+describe("vaults, chests and stones", () => {
+  const south = (door: Point) => ({ x: door.x, z: door.z + 4 });
+
+  it("keeps a closed door shut, and lets Use open it", () => {
+    const { match, monster, survivors } = hunting();
+    place(monster, { x: 0, z: 9 });
+    const door = DOORS[0]!;
+    const p = place(survivors[0]!, south(door));
+    match.setInput(p.id, { x: 0, z: -1, sprint: false, interact: false });
+    run(match, 3);
+    expect(p.z).toBeGreaterThan(door.z);
+
+    place(p, { x: door.x, z: door.z + 1.2 });
+    hold(match, p);
+    run(match, C.DOOR_SECONDS + 0.3);
+    expect(match.doorsOpen[0]).toBe(true);
+    // Holding Use does not flip it again until the button is released.
+    run(match, 2);
+    expect(match.doorsOpen[0]).toBe(true);
+
+    match.setInput(p.id, { x: 0, z: -1, sprint: false, interact: false });
+    run(match, 2);
+    expect(p.z).toBeLessThan(door.z);
+  });
+
+  it("stops fast players tunnelling through a wall", () => {
+    const { match, monster } = hunting();
+    const wall = WALLS[0]!;
+    place(monster, { x: wall.x, z: wall.z - 3 });
+    match.setInput(monster.id, { x: 0, z: 1, sprint: false, interact: false });
+    match.useAbility(monster.id, "burst");
+    run(match, 2);
+    expect(monster.z).toBeLessThan(wall.z);
+  });
+
+  it("gives stones for searching a chest, up to the limit", () => {
+    const { match, monster, survivors } = hunting();
+    place(monster, { x: 0, z: 9 });
+    const p = survivors[0]!;
+    for (const index of [2, 3, 4]) {
+      place(p, { x: CHESTS[index]!.x + 1, z: CHESTS[index]!.z });
+      hold(match, p);
+      run(match, C.CHEST_SECONDS + 0.3);
+      expect(match.chests[index]!.looted).toBe(true);
+    }
+    expect(p.stones).toBe(C.MAX_STONES);
+  });
+
+  it("only counts a chest as searched after the full time", () => {
+    const { match, monster, survivors } = hunting();
+    place(monster, { x: 0, z: 9 });
+    const p = place(survivors[0]!, { x: CHESTS[2]!.x + 1, z: CHESTS[2]!.z });
+    hold(match, p);
+    run(match, C.CHEST_SECONDS - 1);
+    expect(match.chests[2]!.looted).toBe(false);
+  });
+
+  it("stuns the monster with a stone and lets it hear where it landed", () => {
+    const { match, monster, survivors } = hunting();
+    const p = place(survivors[0]!, { x: -4, z: 9 });
+    place(monster, { x: -4, z: 3 });
+    expect(match.throwStone(p.id, 0, -1)).toBe(false);
+    p.stones = 1;
+    expect(match.throwStone(p.id, 0, -1)).toBe(true);
+    expect(monster.stunnedFor).toBeGreaterThan(0);
+    expect(match.useAbility(monster.id, "attack")).toBe(false);
+    expect(p.stones).toBe(0);
+
+    const heard = match.viewFor(monster.id).noises[0]!;
+    expect(heard.from).toBeNull();
+    expect(match.viewFor(p.id).noises[0]!.from).not.toBeNull();
+    run(match, C.NOISE_SECONDS + 0.2);
+    expect(match.viewFor(p.id).noises).toHaveLength(0);
+  });
+
+  it("stops a thrown stone at a wall", () => {
+    const { match, monster, survivors } = hunting();
+    const wall = WALLS[0]!;
+    place(monster, { x: 0, z: 9 });
+    const p = place(survivors[0]!, { x: wall.x, z: wall.z + 5 });
+    p.stones = 1;
+    match.throwStone(p.id, 0, -1);
+    const landing = match.noises[0]!;
+    expect(landing.z).toBeGreaterThan(wall.z);
+  });
+
+  it("raises fear as the monster gets closer, only for active survivors", () => {
+    const { match, monster, survivors } = hunting();
+    const p = survivors[0]!;
+    place(monster, { x: 0, z: 0 });
+    place(p, { x: 0, z: C.TERROR_RANGE + 1 });
+    expect(match.viewFor(p.id).fear).toBe(0);
+    place(p, { x: 0, z: 4 });
+    expect(match.viewFor(p.id).fear).toBeGreaterThan(0.7);
+    expect(match.viewFor(monster.id).fear).toBe(0);
   });
 });
 

@@ -57,9 +57,14 @@ function Survivor({ color, refs }: { color: string; refs: LimbRefs }) {
   );
 }
 
-function Monster({ refs }: { refs: LimbRefs }) {
+function Monster({ refs, aura }: { refs: LimbRefs; aura: RefObject<THREE.Mesh | null> }) {
   return (
     <>
+      {/* A faint red glow around the monster, so it can be seen through the fog. */}
+      <mesh ref={aura} position={[0, 1.4, 0]}>
+        <sphereGeometry args={[1.7, 16, 12]} />
+        <meshBasicMaterial color="#ff2a2a" transparent opacity={0.1} depthWrite={false} />
+      </mesh>
       <mesh castShadow position={[0, 1.4, 0]} rotation={[0.2, 0, 0]}>
         <boxGeometry args={[0.95, 1.1, 0.6]} />
         <meshStandardMaterial color="#3b1450" roughness={0.8} />
@@ -133,6 +138,7 @@ export function Figure({
   const root = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const bar = useRef<THREE.Mesh>(null);
+  const aura = useRef<THREE.Mesh>(null);
   const refs: LimbRefs = {
     leftArm: useRef<THREE.Group>(null),
     rightArm: useRef<THREE.Group>(null),
@@ -206,6 +212,15 @@ export function Figure({
     inner.rotation.x += ((downed ? -1.45 : 0) - inner.rotation.x) * (1 - Math.exp(-10 * dt));
     inner.position.y += ((downed ? 0.35 : 0) - inner.position.y) * (1 - Math.exp(-10 * dt));
 
+    if (aura.current) {
+      const pulse = 1 + Math.sin(performance.now() / 260) * 0.08;
+      aura.current.scale.setScalar(pulse);
+      const material = aura.current.material as THREE.MeshBasicMaterial;
+      // A stunned monster glows blue instead.
+      material.color.set(player.stunned ? "#60a5fa" : "#ff2a2a");
+      material.opacity = player.stunned ? 0.22 : 0.1;
+    }
+
     if (bar.current) {
       bar.current.visible = downed;
       bar.current.scale.x = Math.max(0.001, player.rescue);
@@ -216,7 +231,7 @@ export function Figure({
     <group ref={root} visible={false}>
       <group ref={body}>
         {isMonster ? (
-          <Monster refs={refs} />
+          <Monster refs={refs} aura={aura} />
         ) : (
           <Survivor color={SURVIVOR_COLORS[index % SURVIVOR_COLORS.length]!} refs={refs} />
         )}
