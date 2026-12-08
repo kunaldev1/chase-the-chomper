@@ -35,6 +35,8 @@ interface GameOverlaysProps {
   showRecords: boolean;
   showInventory: boolean;
   onStart: () => void;
+  /** Present only when an Escape Hunt server is available. */
+  onEscapeHunt?: (() => void) | undefined;
   onResume: () => void;
   onRestart: () => void;
   onMainMenu: () => void;
@@ -75,6 +77,7 @@ export function GameOverlays(props: GameOverlaysProps) {
     showRecords,
     showInventory,
     onStart,
+    onEscapeHunt,
     onResume,
     onRestart,
     onMainMenu,
@@ -106,6 +109,11 @@ export function GameOverlays(props: GameOverlaysProps) {
           <button type="button" onClick={onStart} className={`${primaryButton} mt-7 px-8`}>
             <Play className="h-5 w-5 fill-current" /> Play
           </button>
+          {onEscapeHunt && (
+            <button type="button" onClick={onEscapeHunt} className={`${menuButton} mt-3 px-8`}>
+              Escape Hunt (multiplayer beta)
+            </button>
+          )}
           <div className="mt-4 grid w-full max-w-lg grid-cols-2 gap-2.5 sm:grid-cols-4">
             <button type="button" onClick={() => onToggleShop(true)} className={menuButton}>
               <ShoppingBag className="h-4 w-4" /> Shop

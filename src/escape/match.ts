@@ -1,4 +1,4 @@
-import { ESCAPE_CONFIG as C, TEMPLE_MAP, type Point } from "./config";
+import { COLLIDERS, ESCAPE_CONFIG as C, TEMPLE_MAP, type Point } from "./config";
 
 export type Phase = "lobby" | "preparing" | "hunting" | "results";
 export type Role = "monster" | "survivor";
@@ -254,6 +254,17 @@ export class EscapeMatch {
           : C.SURVIVOR_SPEED;
     p.x = clamp(p.x + p.input.x * speed * dt, C.MAP_HALF_WIDTH);
     p.z = clamp(p.z + p.input.z * speed * dt, C.MAP_HALF_DEPTH);
+    // Solid objects push the player back out, so walls and pillars slide rather than stick.
+    for (const solid of COLLIDERS) {
+      const dx = p.x - solid.x;
+      const dz = p.z - solid.z;
+      const gap = Math.hypot(dx, dz);
+      const minimum = solid.r + C.PLAYER_RADIUS;
+      if (gap >= minimum) continue;
+      const push = gap > 1e-6 ? minimum / gap : 0;
+      p.x = gap > 1e-6 ? solid.x + dx * push : solid.x + minimum;
+      p.z = gap > 1e-6 ? solid.z + dz * push : solid.z;
+    }
     p.hidden =
       p.role === "survivor" &&
       !moving &&

@@ -60,11 +60,7 @@ export interface GameSettings {
 }
 
 export type UpgradeKind =
-  | "magnetDuration"
-  | "shieldDuration"
-  | "coinBonus"
-  | "monsterRecovery"
-  | "extraShield";
+  "magnetDuration" | "shieldDuration" | "coinBonus" | "monsterRecovery" | "extraShield";
 
 export interface PersonalRecords {
   highestScore: number;
