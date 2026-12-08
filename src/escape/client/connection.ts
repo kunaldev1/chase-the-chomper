@@ -26,7 +26,8 @@ export function resolveServerUrl(
 ): string | null {
   const value = configured?.trim();
   if (value) return value.replace(/^http/, "ws").replace(/\/+$/, "");
-  return isDevelopment ? `ws://${hostname}:8787` : null;
+  // "localhost" can resolve to an address the local server is not listening on, so use the numeric one.
+  return isDevelopment ? `ws://${hostname === "localhost" ? "127.0.0.1" : hostname}:8787` : null;
 }
 
 export function getServerUrl(): string | null {
