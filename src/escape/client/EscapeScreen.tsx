@@ -39,7 +39,7 @@ function RoomSession({
           <p role="status" className={`${panel} text-sm text-foreground`}>
             {error ??
               (status === "failed"
-                ? "Cannot reach the game server. Leave and try again."
+                ? `Cannot reach the game server at ${serverUrl}. Check that it is running (npm run server), then leave and try again.`
                 : "Connecting...")}
           </p>
         ) : playing ? (
