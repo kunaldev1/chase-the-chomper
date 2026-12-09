@@ -84,11 +84,12 @@ export class Room {
       });
       return; // Movement is reported on the next tick.
     }
-    if (type === "throw") this.match.throwStone(id, Number(data["x"]), Number(data["z"]));
+    if (type === "item") this.match.useItem(id);
+    else if (type === "throw") this.match.throwStone(id, Number(data["x"]), Number(data["z"]));
     else if (type === "start") this.match.start(id);
     else if (type === "ability") {
       const ability = data["ability"];
-      if (ability !== "attack" && ability !== "burst" && ability !== "roar") return;
+      if (!["attack", "burst", "roar", "trap"].includes(String(ability))) return;
       this.match.useAbility(id, ability as Ability);
     } else return;
     this.broadcast();

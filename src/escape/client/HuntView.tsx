@@ -6,7 +6,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { CHESTS, DOORS, ESCAPE_CONFIG as C } from "../config";
+import { CHESTS, CUTSCENE, DOORS, ESCAPE_CONFIG as C } from "../config";
 import type { Ability, MatchView } from "../match";
 import { escapeAudio, beatInterval } from "./audio";
 import { actionForKey, type Control } from "./input";
@@ -24,6 +24,7 @@ const ABILITIES: ReadonlyArray<{ kind: Ability; label: string }> = [
   { kind: "attack", label: "Attack" },
   { kind: "burst", label: "Sprint Burst" },
   { kind: "roar", label: "Roar" },
+  { kind: "trap", label: "Trap" },
 ];
 
 function HoldButton({
@@ -92,17 +93,96 @@ function FearOverlay({
   );
 }
 
+/** Shows how many towers are repaired and how many are left. */
+function TowerBar({ view }: { view: MatchView }) {
+  const total = view.mechanisms.length;
+  const done = view.mechanisms.filter((progress) => progress >= 1).length;
+  const overall = view.mechanisms.reduce((sum, progress) => sum + Math.min(1, progress), 0) / total;
+  return (
+    <div className="pointer-events-none absolute left-2 top-1/2 flex -translate-y-1/2 gap-2 rounded-xl bg-black/55 p-2 text-xs text-foreground">
+      <div
+        className="relative h-36 w-3 overflow-hidden rounded bg-white/15"
+        role="progressbar"
+        aria-label="Towers repaired"
+        aria-valuenow={Math.round(overall * 100)}
+      >
+        <div
+          className="absolute bottom-0 w-full bg-amber-400 transition-[height]"
+          style={{ height: `${overall * 100}%` }}
+        />
+      </div>
+      <div className="flex flex-col justify-between">
+        <div>
+          <strong className="block text-sm">
+            Towers {done}/{total}
+          </strong>
+          <span className="text-muted-foreground">{total - done} left</span>
+        </div>
+        {view.mechanisms.map((progress, i) => (
+          <div key={i} className="w-20">
+            <span className={progress >= 1 ? "text-emerald-300" : ""}>
+              Tower {i + 1}
+              {progress >= 1 ? " ✓" : ""}
+            </span>
+            <div className="h-1.5 overflow-hidden rounded bg-white/15">
+              <div
+                className={progress >= 1 ? "h-full bg-emerald-400" : "h-full bg-amber-400"}
+                style={{ width: `${Math.min(1, progress) * 100}%` }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The ending: letterbox bars, the roar, and the screen going black as the axe falls. */
+function CutsceneOverlay({ t }: { t: number }) {
+  const black = Math.min(1, Math.max(0, (t - CUTSCENE.blackAt) / 0.4));
+  const roaring = t >= CUTSCENE.catchAt && t < CUTSCENE.roarUntil;
+  return (
+    <>
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[9%] bg-black" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[9%] bg-black" />
+      {roaring && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-red-900/25">
+          <span className="animate-pulse font-display text-6xl font-extrabold tracking-widest text-red-500 drop-shadow">
+            ROAAAR!
+          </span>
+        </div>
+      )}
+      <div
+        className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black"
+        style={{ opacity: black }}
+      >
+        <span
+          className="font-display text-3xl font-extrabold text-red-600"
+          style={{ opacity: black }}
+        >
+          THE MONSTER WINS
+        </span>
+      </div>
+    </>
+  );
+}
+
 function objectiveText(view: MatchView, isMonster: boolean, status: string): string {
+  if (view.phase === "doom") {
+    return isMonster
+      ? "The towers fell. Your monster has gone berserk!"
+      : "THE TOWERS HAVE FALLEN. RUN!";
+  }
   if (view.phase === "preparing") {
     return isMonster ? "You are the MONSTER. Wait for the hunt." : "You are a SURVIVOR. Get ready!";
   }
   if (status === "downed") return "You are down. A teammate can rescue you.";
   if (status === "captured") return "You were captured. Watch your team.";
   if (status === "escaped") return "You escaped!";
-  if (isMonster) return "Hunt the survivors before they escape.";
+  if (isMonster) return "Hunt the survivors. Set traps. Watch the alarms.";
   return view.gateOpen
     ? "Gate open: run to it!"
-    : "Repair both mechanisms. Search chests for stones. Stand still in a bush to hide.";
+    : `Repair all ${view.mechanisms.length} towers. Search chests in buildings. Hide in bushes.`;
 }
 
 export function HuntView({
@@ -281,19 +361,26 @@ export function HuntView({
         escapeAudio.effect("chest", 0.8 * loudness(CHESTS[i]!.x, CHESTS[i]!.z));
       }
     });
+    if (before.phase !== "doom" && view.phase === "doom") escapeAudio.roar();
+    if (isMonster && view.alarms.length > before.alarms.length) escapeAudio.alarm();
+    const crossed = (second: number) =>
+      !!view.cutscene && view.cutscene.t >= second && (before.cutscene?.t ?? -1) < second;
+    if (crossed(CUTSCENE.catchAt)) escapeAudio.roar();
+    if (crossed(CUTSCENE.slamAt)) escapeAudio.effect("slam", 1.4);
     if (view.noises.length > before.noises.length) {
       const noise = view.noises[view.noises.length - 1]!;
       escapeAudio.effect(noise.from ? "throw" : "thud", 0.7 * loudness(noise.x, noise.z));
     }
-  }, [view, me]);
+  }, [view, me, isMonster]);
 
   const useKey = keyLabel(settings.bindings.interact);
   const prompt = settingsOpen ? null : promptFor(view, useKey);
   const stunned = !!me?.stunned;
   const key = (action: keyof typeof settings.bindings) => keyLabel(settings.bindings[action]);
   const hint = isMonster
-    ? `Move: ${key("up")}${key("left")}${key("down")}${key("right")} · ${key("lock")} locks the mouse · wheel or pinch zooms · ${key("attack")} attack · ${key("burst")} burst · ${key("roar")} roar · hold ${key("interact")} for doors`
-    : `Move: ${key("up")}${key("left")}${key("down")}${key("right")} · ${key("lock")} locks the mouse · wheel or pinch zooms · ${key("sprint")} sprint · ${key("throw")} or right click throws · hold ${key("interact")} to use`;
+    ? `Move: ${key("up")}${key("left")}${key("down")}${key("right")} · ${key("lock")} locks the mouse · wheel or pinch zooms · ${key("attack")} attack · ${key("burst")} burst · ${key("roar")} roar · ${key("trap")} trap · hold ${key("interact")} for doors`
+    : `Move: ${key("up")}${key("left")}${key("down")}${key("right")} · ${key("lock")} locks the mouse · wheel or pinch zooms · ${key("sprint")} sprint · ${key("throw")} or right click throws · ${key("item")} adrenaline · hold ${key("interact")} to use`;
+  const cinematic = view.phase === "cutscene";
   const minutes = Math.floor(view.timeLeft / 60);
   const seconds = String(view.timeLeft % 60).padStart(2, "0");
 
@@ -310,10 +397,12 @@ export function HuntView({
       >
         <World3D view={view} angles={angles} />
       </div>
-      <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center px-2">
+      <div
+        className={`pointer-events-none absolute inset-x-0 top-2 flex justify-center px-2 ${cinematic ? "hidden" : ""}`}
+      >
         <div className="rounded-xl bg-black/55 px-3 py-1.5 text-center text-sm text-foreground">
           <strong className="mr-2 font-display text-xl">
-            {minutes}:{seconds}
+            {view.phase === "doom" ? "RED SKY" : `${minutes}:${seconds}`}
           </strong>
           {objectiveText(view, isMonster, me?.status ?? "active")}
           {!isMonster && (
@@ -334,7 +423,7 @@ export function HuntView({
           <span className="h-1.5 w-1.5 rounded-full bg-white/70 shadow" />
         )}
       </div>
-      {prompt && (
+      {prompt && !cinematic && (
         <div className="pointer-events-none absolute inset-x-0 top-[58%] flex justify-center px-2">
           <span className="rounded bg-black/60 px-3 py-1 text-sm font-semibold text-amber-200">
             {prompt}
@@ -348,17 +437,42 @@ export function HuntView({
           if (document.pointerLockElement) document.exitPointerLock();
           setSettingsOpen(true);
         }}
-        className={`${button} absolute left-2 top-2 z-10 min-h-10 min-w-10`}
+        className={`${button} absolute left-2 top-2 z-10 min-h-10 min-w-10 ${cinematic ? "hidden" : ""}`}
       >
         ⚙
       </button>
       {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
+      {!cinematic && (
+        <div className="pointer-events-none absolute left-14 top-2 flex gap-2 rounded-xl bg-black/55 px-3 py-2 text-sm text-foreground">
+          <span className="font-semibold text-amber-300">🪙 {me?.coins ?? 0}</span>
+          {!isMonster && <span>Stones {view.stones}</span>}
+          {!isMonster && view.adrenaline > 0 && <span>Adrenaline {view.adrenaline}</span>}
+        </div>
+      )}
+      {!cinematic && view.phase !== "preparing" && <TowerBar view={view} />}
+      {isMonster && view.alarms.length > 0 && !cinematic && (
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-2">
+          <span className="animate-pulse rounded border-2 border-red-500 bg-red-950/80 px-4 py-2 font-display text-lg font-extrabold text-red-300">
+            ALARM · Tower {view.alarms[view.alarms.length - 1]!.tower + 1} repaired
+          </span>
+        </div>
+      )}
+      {view.phase === "doom" && (
+        <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-2">
+          <span className="animate-pulse font-display text-2xl font-extrabold text-red-500 drop-shadow">
+            THE TOWERS HAVE FALLEN
+          </span>
+        </div>
+      )}
+      {view.cutscene && <CutsceneOverlay t={view.cutscene.t} />}
       <TempleMap
         view={view}
         camera={angles}
-        className="pointer-events-none absolute right-2 top-14 w-36 opacity-85 sm:w-48"
+        className={`pointer-events-none absolute right-2 top-14 w-36 opacity-85 sm:w-56 ${cinematic ? "hidden" : ""}`}
       />
-      <div className="absolute inset-x-0 bottom-2 flex flex-col items-center gap-1 px-2">
+      <div
+        className={`absolute inset-x-0 bottom-2 flex flex-col items-center gap-1 px-2 ${cinematic ? "hidden" : ""}`}
+      >
         <div className="flex w-full max-w-3xl items-end justify-between gap-3">
           <div className="grid grid-cols-3 gap-1">
             <span />
@@ -406,6 +520,14 @@ export function HuntView({
                   className={`${button} min-h-12 touch-none select-none`}
                 >
                   Throw ({view.stones})
+                </button>
+                <button
+                  type="button"
+                  disabled={view.adrenaline <= 0 || view.phase === "preparing"}
+                  onPointerDown={() => controls.useItem()}
+                  className={`${button} min-h-12 touch-none select-none`}
+                >
+                  Boost ({view.adrenaline})
                 </button>
                 <HoldButton label="Sprint" control="sprint" onChange={controls.set}>
                   Sprint

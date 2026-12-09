@@ -44,7 +44,7 @@ export function SoundScape({
       const dx = point.x - listener.x;
       const dz = point.z - listener.z;
       const mine = id === view.you;
-      const loudness = mine ? 0.3 : hearingGain(Math.hypot(dx, dz));
+      const loudness = mine ? 0.5 : hearingGain(Math.hypot(dx, dz));
       const running = point.speed > 4.6;
       escapeAudio.footstep(
         loudness * (running ? 1.4 : 1),

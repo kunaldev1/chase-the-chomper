@@ -58,6 +58,14 @@ describe("rebindable keys", () => {
     expect(actionForKey("KeyP", custom)).toBeUndefined();
   });
 
+  it("has a key for every new action, all different", () => {
+    expect(actionForKey("KeyT", DEFAULT_BINDINGS)).toBe("trap");
+    expect(actionForKey("KeyG", DEFAULT_BINDINGS)).toBe("item");
+    expect(new Set(Object.values(DEFAULT_BINDINGS)).size).toBe(
+      Object.keys(DEFAULT_BINDINGS).length,
+    );
+  });
+
   it("swaps two actions when a key is already taken", () => {
     const swapped = rebind(DEFAULT_BINDINGS, "throw", "KeyE");
     expect(swapped.throw).toBe("KeyE");

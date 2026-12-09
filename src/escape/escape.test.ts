@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   CHESTS,
+  CUTSCENE,
   COLLIDERS,
   DOORS,
   ESCAPE_CONFIG as C,
+  HIDING_SPOTS,
   TEMPLE_MAP,
   WALLS,
   type Point,
@@ -48,7 +50,9 @@ describe("lobby", () => {
   it("assigns one monster and does not repeat it in a rematch", () => {
     const { match, monster } = hunting();
     expect(match.players.filter((p) => p.role === "monster")).toHaveLength(1);
+    // Out of time with nothing repaired: the red sky ending plays out.
     run(match, C.HUNT_SECONDS + 1);
+    for (let i = 0; i < 3000 && match.phase !== "results"; i += 1) match.tick(0.1);
     expect(match.winner).toBe("monster");
     expect(match.start("p1")).toBe(true);
     expect(match.players.find((p) => p.role === "monster")!.id).not.toBe(monster.id);
@@ -91,19 +95,22 @@ describe("hunt", () => {
     expect(match.useAbility(monster.id, "burst")).toBe(false);
   });
 
-  it("opens the gate after both mechanisms and gives survivors the win on escape", () => {
+  it("opens the gate after all four towers and gives survivors the win on escape", () => {
     const { match, monster, survivors } = hunting();
     place(monster, { x: 0, z: 9 });
-    survivors.forEach((p, i) => {
-      place(p, TEMPLE_MAP.mechanisms[i]!);
-      hold(match, p);
+    const worker = survivors[0]!;
+    TEMPLE_MAP.mechanisms.forEach((tower, i) => {
+      place(worker, tower);
+      hold(match, worker);
+      run(match, C.MECHANISM_SECONDS + 0.2);
+      expect(match.gateOpen).toBe(i === TEMPLE_MAP.mechanisms.length - 1);
     });
-    run(match, C.MECHANISM_SECONDS + 0.2);
-    expect(match.gateOpen).toBe(true);
+    expect(worker.coins).toBe(C.TOWER_REWARD * TEMPLE_MAP.mechanisms.length);
 
-    place(survivors[0]!, TEMPLE_MAP.gate);
+    place(survivors[1]!, TEMPLE_MAP.gate);
     run(match, 0.1);
-    expect(survivors[0]!.status).toBe("escaped");
+    expect(survivors[1]!.status).toBe("escaped");
+    expect(survivors[1]!.coins).toBe(C.ESCAPE_REWARD);
     run(match, C.HUNT_SECONDS);
     expect(match.winner).toBe("survivors");
   });
@@ -111,13 +118,26 @@ describe("hunt", () => {
   it("hides survivor positions from a distant monster until it roars", () => {
     const { match, monster, survivors } = hunting();
     const p = survivors[0]!;
-    place(monster, { x: -5, z: -9 });
-    place(p, TEMPLE_MAP.hidingSpots[6]!);
+    place(monster, { x: -4, z: 9 });
+    place(p, { x: -4, z: 9 - (C.MONSTER_SIGHT_RANGE + 3) });
     run(match, 0.1);
     const seen = () => match.viewFor(monster.id).players.find((v) => v.id === p.id)!.position;
     expect(seen()).toBeNull();
     match.useAbility(monster.id, "roar");
     expect(seen()).not.toBeNull();
+  });
+
+  it("shows survivors each other, but the monster only when it is close", () => {
+    const { match, monster, survivors } = hunting();
+    place(survivors[0]!, { x: 40, z: 30 });
+    place(survivors[1]!, { x: -40, z: 30 });
+    place(monster, { x: 0, z: -30 });
+    const seen = (id: string) =>
+      match.viewFor(survivors[0]!.id).players.find((p) => p.id === id)!.position;
+    expect(seen(survivors[1]!.id)).not.toBeNull();
+    expect(seen(monster.id)).toBeNull();
+    place(monster, { x: 40, z: 30 - C.MONSTER_VISIBLE_RANGE + 1 });
+    expect(seen(monster.id)).not.toBeNull();
   });
 
   it("ends the match if the monster does not reconnect", () => {
@@ -145,7 +165,7 @@ describe("solid objects", () => {
       TEMPLE_MAP.monsterSpawn,
       TEMPLE_MAP.gate,
       ...TEMPLE_MAP.mechanisms,
-      ...TEMPLE_MAP.hidingSpots,
+      ...HIDING_SPOTS,
       ...CHESTS,
       ...[-3, -1.5, 0, 1.5, 3].map((x) => ({ x, z: TEMPLE_MAP.survivorSpawn.z })),
     ];
@@ -238,22 +258,25 @@ describe("vaults, chests and stones", () => {
     const { match, monster, survivors } = hunting();
     place(monster, { x: 0, z: 9 });
     const p = survivors[0]!;
-    for (const index of [2, 3, 4]) {
+    const open = CHESTS.map((_, i) => i).filter((i) => !CHESTS[i]!.inside);
+    for (const index of open.slice(0, 3)) {
       place(p, { x: CHESTS[index]!.x + 1, z: CHESTS[index]!.z });
       hold(match, p);
       run(match, C.CHEST_SECONDS + 0.3);
       expect(match.chests[index]!.looted).toBe(true);
     }
     expect(p.stones).toBe(C.MAX_STONES);
+    expect(p.coins).toBeGreaterThanOrEqual(3 * C.OPEN_COINS_MIN);
   });
 
   it("only counts a chest as searched after the full time", () => {
     const { match, monster, survivors } = hunting();
     place(monster, { x: 0, z: 9 });
-    const p = place(survivors[0]!, { x: CHESTS[2]!.x + 1, z: CHESTS[2]!.z });
+    const index = CHESTS.findIndex((c) => !c.inside);
+    const p = place(survivors[0]!, { x: CHESTS[index]!.x + 1, z: CHESTS[index]!.z });
     hold(match, p);
     run(match, C.CHEST_SECONDS - 1);
-    expect(match.chests[2]!.looted).toBe(false);
+    expect(match.chests[index]!.looted).toBe(false);
   });
 
   it("stuns the monster with a stone and lets it hear where it landed", () => {
@@ -294,6 +317,131 @@ describe("vaults, chests and stones", () => {
     place(p, { x: 0, z: 4 });
     expect(match.viewFor(p.id).fear).toBeGreaterThan(0.7);
     expect(match.viewFor(monster.id).fear).toBe(0);
+  });
+});
+
+describe("coins, traps and items", () => {
+  it("pays the monster for every survivor it captures", () => {
+    const { match, monster, survivors } = hunting();
+    const p = place(survivors[0]!, { x: -4, z: 9 });
+    place(survivors[1]!, { x: 40, z: 30 });
+    place(monster, { x: -4, z: 9 });
+    match.useAbility(monster.id, "attack");
+    run(match, C.ATTACK_COOLDOWN + C.RESCUE_PROTECTION_SECONDS);
+    expect(p.status).toBe("downed");
+    // Pretend a friend rescued them, then the monster gets them again.
+    p.status = "active";
+    p.protectedFor = 0;
+    monster.cooldowns.attack = 0;
+    match.useAbility(monster.id, "attack");
+    expect(p.status).toBe("captured");
+    expect(monster.kills).toBe(1);
+    expect(monster.coins).toBe(C.KILL_REWARD);
+  });
+
+  it("flashes an alarm on the monster's view only when a tower is repaired", () => {
+    const { match, monster, survivors } = hunting();
+    place(monster, { x: 0, z: 9 });
+    const tower = TEMPLE_MAP.mechanisms[0]!;
+    const p = place(survivors[0]!, tower);
+    hold(match, p);
+    run(match, C.MECHANISM_SECONDS + 0.2);
+    expect(match.viewFor(monster.id).alarms).toHaveLength(1);
+    expect(match.viewFor(monster.id).alarms[0]).toMatchObject({ x: tower.x, z: tower.z });
+    expect(match.viewFor(p.id).alarms).toHaveLength(0);
+    run(match, C.ALARM_SECONDS + 0.5);
+    expect(match.viewFor(monster.id).alarms).toHaveLength(0);
+  });
+
+  it("holds a survivor in a trap, pays the monster, and limits traps", () => {
+    const { match, monster, survivors } = hunting();
+    const p = survivors[0]!;
+    place(survivors[1]!, { x: 40, z: 30 });
+    place(p, { x: 0, z: 30 });
+    place(monster, { x: 0, z: 20 });
+    expect(match.useAbility(monster.id, "trap")).toBe(true);
+    expect(match.useAbility(monster.id, "trap")).toBe(false);
+    place(monster, { x: 30, z: 0 });
+    // A survivor far away does not see it; the monster does.
+    expect(match.viewFor(p.id).traps).toHaveLength(0);
+    expect(match.viewFor(monster.id).traps).toHaveLength(1);
+    place(p, { x: 0, z: 20 });
+    run(match, 0.1);
+    expect(p.trappedFor).toBeGreaterThan(0);
+    expect(monster.coins).toBe(C.TRAP_REWARD);
+    expect(monster.trapHits).toBe(1);
+    match.setInput(p.id, { x: 1, z: 0, sprint: false, interact: false });
+    const before = p.x;
+    run(match, 1);
+    expect(p.x).toBe(before);
+    run(match, C.TRAP_SECONDS);
+    run(match, 1);
+    expect(p.x).toBeGreaterThan(before);
+  });
+
+  it("stops traps beyond the limit", () => {
+    const { match, monster } = hunting();
+    for (let i = 0; i < C.MAX_TRAPS; i += 1) {
+      monster.cooldowns.trap = 0;
+      expect(match.useAbility(monster.id, "trap")).toBe(true);
+    }
+    monster.cooldowns.trap = 0;
+    expect(match.useAbility(monster.id, "trap")).toBe(false);
+  });
+
+  it("makes adrenaline boost speed and refill stamina", () => {
+    const { match, monster, survivors } = hunting();
+    place(monster, { x: 0, z: -30 });
+    const p = place(survivors[0]!, { x: -4, z: 9 });
+    expect(match.useItem(p.id)).toBe(false);
+    p.adrenaline = 1;
+    p.stamina = 1;
+    expect(match.useItem(p.id)).toBe(true);
+    expect(p.stamina).toBe(C.STAMINA_SECONDS);
+    match.setInput(p.id, { x: 1, z: 0, sprint: false, interact: false });
+    run(match, 1);
+    expect(p.x).toBeCloseTo(-4 + C.SURVIVOR_SPEED * C.ADRENALINE_SPEED, 1);
+  });
+});
+
+describe("the red sky ending", () => {
+  it("sends the monster after the survivors, then plays the cutscene and ends", () => {
+    const { match, monster, survivors } = hunting();
+    place(survivors[0]!, { x: 0, z: 30 });
+    place(survivors[1]!, { x: 10, z: 30 });
+    run(match, C.HUNT_SECONDS + 0.2);
+    expect(match.phase).toBe("doom");
+    expect(match.gateOpen).toBe(false);
+
+    // The monster's own controls no longer do anything.
+    match.setInput(monster.id, { x: 1, z: 0, sprint: false, interact: false });
+    expect(monster.input.x).toBe(0);
+    expect(match.useAbility(monster.id, "attack")).toBe(false);
+
+    let guard = 0;
+    while (match.phase === "doom" && guard++ < 1200) match.tick(0.1);
+    expect(match.phase).toBe("cutscene");
+    expect(monster.kills).toBe(2);
+    expect(match.viewFor(survivors[0]!.id).cutscene).not.toBeNull();
+
+    // The last victim is shown nearly at the gate, with the monster behind them.
+    const victim = match.find(match.victimId!)!;
+    expect(Math.abs(victim.z - TEMPLE_MAP.gate.z)).toBeGreaterThan(5);
+    run(match, CUTSCENE.total + 0.5);
+    expect(match.phase).toBe("results");
+    expect(match.winner).toBe("monster");
+    expect(monster.coins).toBe(2 * C.KILL_REWARD);
+    expect(match.viewFor(monster.id).players.find((p) => p.id === monster.id)!.kills).toBe(2);
+  });
+
+  it("does not start when the towers were repaired in time", () => {
+    const { match, monster, survivors } = hunting();
+    place(monster, { x: 0, z: -30 });
+    match.mechanisms = match.mechanisms.map(() => 1);
+    place(survivors[0]!, { x: 40, z: 30 });
+    run(match, C.HUNT_SECONDS + 0.2);
+    expect(match.phase).toBe("results");
+    expect(match.winner).toBe("monster");
   });
 });
 

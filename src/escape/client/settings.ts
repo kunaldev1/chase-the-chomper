@@ -9,6 +9,8 @@ export type Action =
   | "burst"
   | "roar"
   | "throw"
+  | "item"
+  | "trap"
   | "lock";
 
 export type Bindings = Record<Action, string>;
@@ -25,7 +27,9 @@ export const ACTIONS: ReadonlyArray<{
   { action: "sprint", label: "Sprint", who: "survivor" },
   { action: "interact", label: "Use (hold)", who: "all" },
   { action: "throw", label: "Throw stone", who: "survivor" },
+  { action: "item", label: "Use adrenaline", who: "survivor" },
   { action: "attack", label: "Attack", who: "monster" },
+  { action: "trap", label: "Place trap", who: "monster" },
   { action: "burst", label: "Sprint burst", who: "monster" },
   { action: "roar", label: "Roar", who: "monster" },
   { action: "lock", label: "Lock mouse", who: "all" },
@@ -42,6 +46,8 @@ export const DEFAULT_BINDINGS: Bindings = {
   burst: "KeyQ",
   roar: "KeyR",
   throw: "KeyF",
+  item: "KeyG",
+  trap: "KeyT",
   lock: "Tab",
 };
 

@@ -46,6 +46,8 @@ export function useControls(
 
   const ability = useCallback((kind: Ability) => send({ type: "ability", ability: kind }), [send]);
 
+  const useItem = useCallback(() => send({ type: "item" }), [send]);
+
   /** Throws in the direction the camera faces. */
   const throwStone = useCallback(() => {
     const { yaw } = camera.current;
@@ -67,6 +69,7 @@ export function useControls(
       if (isControl(action)) set(action, pressed);
       else if (!pressed || event.repeat) return;
       else if (action === "throw") throwStone();
+      else if (action === "item") useItem();
       else ability(action);
     };
     const release = () => {
@@ -81,9 +84,9 @@ export function useControls(
       window.removeEventListener("keyup", onKey);
       window.removeEventListener("blur", release);
     };
-  }, [set, ability, throwStone, flush, blocked]);
+  }, [set, ability, throwStone, useItem, flush, blocked]);
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  return { set, ability, throwStone, refresh: flush };
+  return { set, ability, throwStone, useItem, refresh: flush };
 }

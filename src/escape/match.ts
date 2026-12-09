@@ -3,17 +3,19 @@ import {
   COLLIDERS,
   DOORS,
   ESCAPE_CONFIG as C,
+  CUTSCENE,
+  HIDING_SPOTS,
   TEMPLE_MAP,
   WALLS,
   type Box,
   type Point,
 } from "./config";
 
-export type Phase = "lobby" | "preparing" | "hunting" | "results";
+export type Phase = "lobby" | "preparing" | "hunting" | "doom" | "cutscene" | "results";
 export type Role = "monster" | "survivor";
 export type Status = "active" | "downed" | "captured" | "escaped";
 export type Winner = "survivors" | "monster";
-export type Ability = "attack" | "burst" | "roar";
+export type Ability = "attack" | "burst" | "roar" | "trap";
 
 export interface Input {
   /** Movement direction; length is clamped to 1 by the server. */
@@ -40,6 +42,13 @@ export interface Player extends Point {
   revealedFor: number;
   burstFor: number;
   cooldowns: Record<Ability, number>;
+  coins: number;
+  /** Monster only: survivors it captured, and traps that caught someone. */
+  kills: number;
+  trapHits: number;
+  adrenaline: number;
+  boostFor: number;
+  trappedFor: number;
   stones: number;
   stunnedFor: number;
   throwCooldown: number;
@@ -59,14 +68,29 @@ export interface Noise {
 }
 
 interface ChestState {
+  /** Whether this match has a chest here at all. */
+  present: boolean;
   looted: boolean;
   progress: number;
+  coins: number;
+  adrenaline: boolean;
+}
+
+export interface Trap extends Point {
+  /** Whoever placed it is the monster; survivors only see traps close to them. */
+  id: number;
+}
+
+export interface Alarm extends Point {
+  /** Which tower was just repaired. */
+  tower: number;
+  age: number;
 }
 
 const idle = (): Input => ({ x: 0, z: 0, sprint: false, interact: false });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
-const freshChests = (): ChestState[] => CHESTS.map(() => ({ looted: false, progress: 0 }));
+const freshCooldowns = (): Record<Ability, number> => ({ attack: 0, burst: 0, roar: 0, trap: 0 });
 /** Movement is split into steps this long, so fast players cannot jump through a wall. */
 const MAX_STEP = 0.3;
 
@@ -110,6 +134,12 @@ function distanceToSegment(p: Point, a: Point, b: Point): number {
 }
 
 const freshPlayerState = () => ({
+  coins: 0,
+  kills: 0,
+  trapHits: 0,
+  adrenaline: 0,
+  boostFor: 0,
+  trappedFor: 0,
   stones: 0,
   stunnedFor: 0,
   throwCooldown: 0,
@@ -126,11 +156,40 @@ export class EscapeMatch {
   mechanisms: number[] = TEMPLE_MAP.mechanisms.map(() => 0);
   winner: Winner | null = null;
   doorsOpen: boolean[] = DOORS.map(() => false);
-  chests: ChestState[] = freshChests();
+  chests: ChestState[] = [];
   noises: Noise[] = [];
+  traps: Trap[] = [];
+  alarms: Alarm[] = [];
+  /** Who has worked on each tower, so everyone who helped is paid when it is repaired. */
+  private towerWorkers: Array<Set<string>> = TEMPLE_MAP.mechanisms.map(() => new Set<string>());
+  private nextTrapId = 1;
+  /** Counts up with every match, so a screen can tell a new result from an old one. */
+  round = 0;
+  doomTime = 0;
+  cutsceneTime = 0;
+  victimId: string | null = null;
+  private lastCaughtId: string | null = null;
   private previousMonsterId: string | null = null;
 
-  constructor(private random: () => number = Math.random) {}
+  constructor(private random: () => number = Math.random) {
+    this.chests = this.newChests();
+  }
+
+  /** Rolls which chests exist this match and what is in them. */
+  private newChests(): ChestState[] {
+    return CHESTS.map((spot) => {
+      const present = this.random() < (spot.inside ? C.HOUSE_CHEST_CHANCE : C.OPEN_CHEST_CHANCE);
+      const min = spot.inside ? C.HOUSE_COINS_MIN : C.OPEN_COINS_MIN;
+      const max = spot.inside ? C.HOUSE_COINS_MAX : C.OPEN_COINS_MAX;
+      return {
+        present,
+        looted: false,
+        progress: 0,
+        coins: min + Math.floor(this.random() * (max - min + 1)),
+        adrenaline: this.random() < C.ADRENALINE_CHANCE,
+      };
+    });
+  }
 
   get gateOpen(): boolean {
     return this.mechanisms.every((progress) => progress >= 1);
@@ -168,7 +227,7 @@ export class EscapeMatch {
       protectedFor: 0,
       revealedFor: 0,
       burstFor: 0,
-      cooldowns: { attack: 0, burst: 0, roar: 0 },
+      cooldowns: freshCooldowns(),
       ...freshPlayerState(),
     });
     this.hostId ??= id;
@@ -224,15 +283,23 @@ export class EscapeMatch {
         protectedFor: 0,
         revealedFor: 0,
         burstFor: 0,
-        cooldowns: { attack: 0, burst: 0, roar: 0 },
+        cooldowns: freshCooldowns(),
         ...freshPlayerState(),
       });
     }
     this.mechanisms = TEMPLE_MAP.mechanisms.map(() => 0);
     this.doorsOpen = DOORS.map(() => false);
-    this.chests = freshChests();
+    this.chests = this.newChests();
     this.noises = [];
+    this.traps = [];
+    this.alarms = [];
+    this.towerWorkers = TEMPLE_MAP.mechanisms.map(() => new Set<string>());
+    this.doomTime = 0;
+    this.cutsceneTime = 0;
+    this.victimId = null;
+    this.lastCaughtId = null;
     this.winner = null;
+    this.round += 1;
     this.phase = "preparing";
     this.timeLeft = C.PREPARE_SECONDS;
     return true;
@@ -241,6 +308,8 @@ export class EscapeMatch {
   setInput(id: string, input: Input): void {
     const player = this.find(id);
     if (!player || !Number.isFinite(input.x) || !Number.isFinite(input.z)) return;
+    // The monster is controlled by the game once the towers have failed.
+    if (player.role === "monster" && (this.phase === "doom" || this.phase === "cutscene")) return;
     const length = Math.max(1, Math.hypot(input.x, input.z));
     player.input = {
       x: input.x / length,
@@ -260,10 +329,15 @@ export class EscapeMatch {
       const target = survivors
         .filter((p) => p.protectedFor <= 0 && distance(p, monster) <= C.ATTACK_RANGE)
         .sort((a, b) => distance(a, monster) - distance(b, monster))[0];
-      if (target) this.down(target);
+      if (target) this.down(target, monster);
     } else if (ability === "burst") {
       monster.cooldowns.burst = C.BURST_COOLDOWN;
       monster.burstFor = C.BURST_SECONDS;
+    } else if (ability === "trap") {
+      // Only a few traps can exist at once. A failed attempt does not use the cooldown.
+      if (this.traps.length >= C.MAX_TRAPS) return false;
+      monster.cooldowns.trap = C.TRAP_COOLDOWN;
+      this.traps.push({ id: this.nextTrapId++, x: monster.x, z: monster.z });
     } else {
       monster.cooldowns.roar = C.ROAR_COOLDOWN;
       for (const p of survivors) {
@@ -274,23 +348,52 @@ export class EscapeMatch {
     return true;
   }
 
-  private down(p: Player): void {
+  private down(p: Player, monster?: Player): void {
     p.downs += 1;
     p.hidden = false;
     p.rescue = 0;
-    p.status = p.downs >= C.MAX_DOWNS ? "captured" : "downed";
     p.bleedOut = C.BLEED_OUT_SECONDS;
+    if (p.downs >= C.MAX_DOWNS) this.capture(p, monster);
+    else p.status = "downed";
+  }
+
+  /** Takes a survivor out of the match. The monster is paid for every one it catches. */
+  private capture(p: Player, monster?: Player): void {
+    p.status = "captured";
+    p.hidden = false;
+    this.lastCaughtId = p.id;
+    const paid = monster ?? this.players.find((m) => m.role === "monster");
+    if (paid && paid !== p) {
+      paid.kills += 1;
+      paid.coins += C.KILL_REWARD;
+    }
+  }
+
+  /** Uses an item from a chest. */
+  useItem(id: string): boolean {
+    const p = this.find(id);
+    if (this.phase !== "hunting" && this.phase !== "doom") return false;
+    if (!p || p.role !== "survivor" || p.status !== "active" || p.adrenaline <= 0) return false;
+    p.adrenaline -= 1;
+    p.boostFor = C.ADRENALINE_SECONDS;
+    p.stamina = C.STAMINA_SECONDS;
+    return true;
   }
 
   tick(dt: number): void {
-    if (this.phase !== "preparing" && this.phase !== "hunting") return;
-    this.timeLeft = Math.max(0, this.timeLeft - dt);
+    if (this.phase === "cutscene") {
+      this.tickCutscene(dt);
+      return;
+    }
+    if (this.phase !== "preparing" && this.phase !== "hunting" && this.phase !== "doom") return;
+    if (this.phase !== "doom") this.timeLeft = Math.max(0, this.timeLeft - dt);
 
     for (const p of this.players) {
       if (p.connected) continue;
       p.disconnectedFor += dt;
       if (p.disconnectedFor < C.RECONNECT_GRACE_SECONDS) continue;
-      if (p.role === "monster") {
+      // In the final chase nobody needs the monster's player, because the game drives it.
+      if (p.role === "monster" && this.phase !== "doom") {
         this.finish("survivors");
         return;
       }
@@ -306,16 +409,106 @@ export class EscapeMatch {
       }
       return;
     }
-    this.updateObjectives(dt);
     for (const noise of this.noises) noise.age += dt;
     this.noises = this.noises.filter((noise) => noise.age < C.NOISE_SECONDS);
+    this.updateTraps();
+    if (this.phase === "doom") {
+      this.updateDoom(dt);
+      return;
+    }
+    this.updateObjectives(dt);
+    for (const alarm of this.alarms) alarm.age += dt;
+    this.alarms = this.alarms.filter((alarm) => alarm.age < C.ALARM_SECONDS);
     this.checkEnd();
+  }
+
+  /** Survivors who step on a trap are held for a few seconds, and the monster is paid. */
+  private updateTraps(): void {
+    const monster = this.players.find((p) => p.role === "monster");
+    this.traps = this.traps.filter((trap) => {
+      const victim = this.players.find(
+        (p) =>
+          p.role === "survivor" &&
+          p.status === "active" &&
+          p.trappedFor <= 0 &&
+          distance(p, trap) <= C.TRAP_TRIGGER_RANGE,
+      );
+      if (!victim) return true;
+      victim.trappedFor = C.TRAP_SECONDS;
+      victim.hidden = false;
+      if (monster) {
+        monster.trapHits += 1;
+        monster.coins += C.TRAP_REWARD;
+      }
+      return false;
+    });
+  }
+
+  /** The towers failed: the sky is red and the monster charges at whoever is left. */
+  private startDoom(): void {
+    this.phase = "doom";
+    this.doomTime = 0;
+    this.timeLeft = 0;
+    this.lastCaughtId = null;
+    const monster = this.players.find((p) => p.role === "monster");
+    if (monster) {
+      monster.stunnedFor = 0;
+      monster.input = idle();
+    }
+  }
+
+  private updateDoom(dt: number): void {
+    this.doomTime += dt;
+    const left = this.players.filter(
+      (p) => p.role === "survivor" && (p.status === "active" || p.status === "downed"),
+    );
+    if (this.doomTime >= C.DOOM_MAX_SECONDS) for (const p of left) this.capture(p);
+    const remaining = left.filter((p) => p.status !== "captured");
+    if (remaining.length === 0) this.startCutscene();
+  }
+
+  /** The ending: the last survivor runs for the gate and the monster catches them. */
+  private startCutscene(): void {
+    const monster = this.players.find((p) => p.role === "monster");
+    const victim =
+      this.find(this.lastCaughtId ?? "") ?? this.players.find((p) => p.role === "survivor");
+    this.phase = "cutscene";
+    this.cutsceneTime = 0;
+    this.victimId = victim?.id ?? null;
+    for (const p of this.players) p.input = idle();
+    if (victim) {
+      victim.x = TEMPLE_MAP.gate.x;
+      victim.z = TEMPLE_MAP.gate.z - CUTSCENE.runnerStart;
+    }
+    if (monster) {
+      monster.x = TEMPLE_MAP.gate.x;
+      monster.z = TEMPLE_MAP.gate.z - CUTSCENE.runnerStart - CUTSCENE.chaseGap;
+    }
+  }
+
+  private tickCutscene(dt: number): void {
+    this.cutsceneTime += dt;
+    const t = this.cutsceneTime;
+    const run = Math.min(t, CUTSCENE.catchAt);
+    const victim = this.find(this.victimId ?? "");
+    const monster = this.players.find((p) => p.role === "monster");
+    if (victim) {
+      victim.z = TEMPLE_MAP.gate.z - CUTSCENE.runnerStart + CUTSCENE.runnerSpeed * run;
+    }
+    if (monster && victim) {
+      monster.z =
+        t < CUTSCENE.catchAt
+          ? TEMPLE_MAP.gate.z - CUTSCENE.runnerStart - CUTSCENE.chaseGap + CUTSCENE.monsterSpeed * t
+          : victim.z - 1.4;
+    }
+    if (t >= CUTSCENE.total) this.finish("monster");
   }
 
   /** Throw a stone. It makes noise where it lands, and stuns the monster if it hits. */
   throwStone(id: string, rawX: number, rawZ: number): boolean {
     const p = this.find(id);
-    if (this.phase !== "hunting" || !p || p.role !== "survivor" || p.status !== "active") {
+    const flying = this.phase === "hunting" || this.phase === "doom";
+    if (!flying || !p || p.role !== "survivor" || p.status !== "active") {
       return false;
     }
     if (p.stones <= 0 || p.throwCooldown > 0) return false;
@@ -363,19 +556,26 @@ export class EscapeMatch {
     p.protectedFor = Math.max(0, p.protectedFor - dt);
     p.revealedFor = Math.max(0, p.revealedFor - dt);
     p.stunnedFor = Math.max(0, p.stunnedFor - dt);
+    p.trappedFor = Math.max(0, p.trappedFor - dt);
+    p.boostFor = Math.max(0, p.boostFor - dt);
     p.throwCooldown = Math.max(0, p.throwCooldown - dt);
 
     if (p.status === "downed") {
       p.bleedOut -= dt;
-      if (p.bleedOut <= 0) p.status = "captured";
+      if (p.bleedOut <= 0) this.capture(p);
       return;
     }
     if (p.status !== "active") return;
     // The monster waits while survivors get a head start.
     if (p.role === "monster" && this.phase === "preparing") return;
 
-    // A stunned monster stands still.
-    if (p.stunnedFor > 0) return;
+    // The enraged monster runs straight at the nearest survivor, through anything in its way.
+    if (p.role === "monster" && this.phase === "doom") {
+      this.chase(p, dt);
+      return;
+    }
+    // Stunned or trapped players stand still.
+    if (p.stunnedFor > 0 || p.trappedFor > 0) return;
 
     const moving = p.input.x !== 0 || p.input.z !== 0;
     const sprinting = p.role === "survivor" && moving && p.input.sprint && p.stamina > 0;
@@ -387,9 +587,8 @@ export class EscapeMatch {
         ? p.burstFor > 0
           ? C.MONSTER_BURST_SPEED
           : C.MONSTER_SPEED
-        : sprinting
-          ? C.SURVIVOR_SPRINT_SPEED
-          : C.SURVIVOR_SPEED;
+        : (sprinting ? C.SURVIVOR_SPRINT_SPEED : C.SURVIVOR_SPEED) *
+          (p.boostFor > 0 ? C.ADRENALINE_SPEED : 1);
     const steps = Math.max(1, Math.ceil((speed * dt) / MAX_STEP));
     const boxes = this.solidBoxes();
     for (let step = 0; step < steps; step += 1) {
@@ -409,9 +608,23 @@ export class EscapeMatch {
       for (const box of boxes) pushOutOfBox(p, box);
     }
     p.hidden =
-      p.role === "survivor" &&
-      !moving &&
-      TEMPLE_MAP.hidingSpots.some((spot) => distance(p, spot) <= 1.2);
+      p.role === "survivor" && !moving && HIDING_SPOTS.some((spot) => distance(p, spot) <= 1.2);
+  }
+
+  private chase(monster: Player, dt: number): void {
+    if (monster.stunnedFor > 0) return;
+    const target = this.players
+      .filter((p) => p.role === "survivor" && (p.status === "active" || p.status === "downed"))
+      .sort((a, b) => distance(a, monster) - distance(b, monster))[0];
+    if (!target) return;
+    const gap = distance(target, monster);
+    if (gap <= C.DOOM_CATCH_RANGE) {
+      this.capture(target, monster);
+      return;
+    }
+    const step = Math.min(gap, C.DOOM_SPEED * dt);
+    monster.x += ((target.x - monster.x) / gap) * step;
+    monster.z += ((target.z - monster.z) / gap) * step;
   }
 
   private updateObjectives(dt: number): void {
@@ -440,20 +653,29 @@ export class EscapeMatch {
       if (downed.rescue >= 1) {
         downed.status = "active";
         downed.rescue = 0;
+        rescuer.coins += C.RESCUE_REWARD;
         downed.protectedFor = C.RESCUE_PROTECTION_SECONDS;
       }
     }
 
     TEMPLE_MAP.mechanisms.forEach((spot, index) => {
-      const workers = helpers.filter(
-        (h) => !busy.has(h.id) && distance(h, spot) <= C.INTERACT_RANGE,
-      ).length;
+      const crew = helpers.filter((h) => !busy.has(h.id) && distance(h, spot) <= C.INTERACT_RANGE);
+      const workers = crew.length;
+      if (this.mechanisms[index]! >= 1) return;
+      for (const h of crew) this.towerWorkers[index]!.add(h.id);
       // A second helper speeds the work up, which rewards teamwork.
       const rate = workers === 0 ? 0 : 1 + (Math.min(workers, 2) - 1) * 0.6;
       this.mechanisms[index] = Math.min(
         1,
         this.mechanisms[index]! + (rate * dt) / C.MECHANISM_SECONDS,
       );
+      if (this.mechanisms[index]! < 1) return;
+      // Everyone who helped is paid, and the monster's map flashes where it happened.
+      for (const id of this.towerWorkers[index]!) {
+        const worker = this.find(id);
+        if (worker) worker.coins += C.TOWER_REWARD;
+      }
+      this.alarms.push({ tower: index, x: spot.x, z: spot.z, age: 0 });
     });
 
     this.updateChests(helpers, busy, dt);
@@ -462,7 +684,9 @@ export class EscapeMatch {
     if (!this.gateOpen) return;
     for (const p of this.players) {
       if (p.role !== "survivor" || p.status !== "active") continue;
-      if (distance(p, TEMPLE_MAP.gate) <= C.INTERACT_RANGE) p.status = "escaped";
+      if (distance(p, TEMPLE_MAP.gate) > C.INTERACT_RANGE) continue;
+      p.status = "escaped";
+      p.coins += C.ESCAPE_REWARD;
     }
   }
 
@@ -473,7 +697,7 @@ export class EscapeMatch {
     const free = helpers.filter((h) => !busy.has(h.id) && !atMechanism(h));
     CHESTS.forEach((spot, index) => {
       const chest = this.chests[index]!;
-      if (chest.looted) return;
+      if (chest.looted || !chest.present) return;
       const near = free
         .filter((h) => distance(h, spot) <= C.INTERACT_RANGE)
         .sort((a, b) => distance(a, spot) - distance(b, spot))[0];
@@ -487,6 +711,8 @@ export class EscapeMatch {
       chest.progress = 1;
       chest.looted = true;
       near.stones = Math.min(C.MAX_STONES, near.stones + spot.loot);
+      near.coins += chest.coins;
+      if (chest.adrenaline) near.adrenaline = Math.min(C.MAX_ADRENALINE, near.adrenaline + 1);
     });
   }
 
@@ -521,7 +747,13 @@ export class EscapeMatch {
     const escaped = survivors.some((p) => p.status === "escaped");
     // Nobody left standing means nobody can rescue the downed.
     const noneActive = !survivors.some((p) => p.status === "active");
-    if (noneActive || this.timeLeft <= 0) this.finish(escaped ? "survivors" : "monster");
+    if (noneActive) this.finish(escaped ? "survivors" : "monster");
+    else if (this.timeLeft <= 0) {
+      if (escaped) this.finish("survivors");
+      // Out of time with the towers unrepaired: the sky turns red and the monster charges.
+      else if (!this.gateOpen) this.startDoom();
+      else this.finish("monster");
+    }
   }
 
   private finish(winner: Winner): void {
@@ -533,7 +765,8 @@ export class EscapeMatch {
 
   /** 0 to 1: how close the monster is to a survivor. It drives the heartbeat and screen effects. */
   private fearOf(viewer: Player | undefined): number {
-    if (this.phase !== "hunting" || !viewer || viewer.role !== "survivor") return 0;
+    if ((this.phase !== "hunting" && this.phase !== "doom") || !viewer) return 0;
+    if (viewer.role !== "survivor") return 0;
     if (viewer.status !== "active") return 0;
     const monster = this.players.find((p) => p.role === "monster" && p.status === "active");
     if (!monster) return 0;
@@ -544,7 +777,12 @@ export class EscapeMatch {
   /** What one player is allowed to know. Hidden positions are never sent to the monster. */
   viewFor(viewerId: string) {
     const viewer = this.find(viewerId);
-    const playing = this.phase === "preparing" || this.phase === "hunting";
+    const playing =
+      this.phase === "preparing" ||
+      this.phase === "hunting" ||
+      this.phase === "doom" ||
+      this.phase === "cutscene";
+    const hunting = this.phase === "preparing" || this.phase === "hunting";
     return {
       phase: this.phase,
       you: viewerId,
@@ -556,10 +794,31 @@ export class EscapeMatch {
       stamina: viewer?.stamina ?? 0,
       cooldowns: viewer ? { ...viewer.cooldowns } : null,
       stones: viewer?.stones ?? 0,
+      adrenaline: viewer?.adrenaline ?? 0,
+      boostFor: viewer?.boostFor ?? 0,
+      round: this.round,
+      doomTime: this.doomTime,
+      cutscene:
+        this.phase === "cutscene" ? { t: this.cutsceneTime, victimId: this.victimId } : null,
+      traps: this.traps
+        .filter(
+          (t) =>
+            viewer?.role === "monster" || (!!viewer && distance(viewer, t) <= C.TRAP_SEEN_RANGE),
+        )
+        .map((t) => ({ id: t.id, x: t.x, z: t.z })),
+      // Only the monster learns where a tower was repaired.
+      alarms:
+        viewer?.role === "monster"
+          ? this.alarms.map((a) => ({ tower: a.tower, x: a.x, z: a.z, age: a.age }))
+          : [],
       throwCooldown: viewer?.throwCooldown ?? 0,
       fear: this.fearOf(viewer),
       doors: this.doorsOpen.map((open) => ({ open })),
-      chests: this.chests.map((c) => ({ looted: c.looted, progress: c.progress })),
+      chests: this.chests.map((c) => ({
+        present: c.present,
+        looted: c.looted,
+        progress: c.progress,
+      })),
       noises: this.noises.map((n) => ({
         x: n.x,
         z: n.z,
@@ -570,16 +829,25 @@ export class EscapeMatch {
       })),
       players: this.players.map((p) => {
         let visible = playing;
-        if (playing && viewer?.role === "monster" && p.role === "survivor") {
+        if (hunting && viewer?.role === "monster" && p.role === "survivor") {
           const range = p.hidden ? C.HIDE_DETECT_RANGE : C.MONSTER_SIGHT_RANGE;
           visible = p.revealedFor > 0 || distance(viewer, p) <= range;
         }
+        // Survivors see each other, but only see the monster when it is fairly close.
+        if (hunting && viewer?.role === "survivor" && p.role === "monster") {
+          visible = distance(viewer, p) <= C.MONSTER_VISIBLE_RANGE;
+        }
+        const scene = this.phase === "cutscene" && p.id === this.victimId;
         return {
           id: p.id,
           name: p.name,
           role: playing || this.phase === "results" ? p.role : null,
-          status: p.status,
+          status: scene ? ("active" as const) : p.status,
           connected: p.connected,
+          coins: p.id === viewerId || this.phase === "results" ? p.coins : null,
+          kills: this.phase === "results" ? p.kills : null,
+          trapHits: this.phase === "results" ? p.trapHits : null,
+          trapped: visible && p.trappedFor > 0,
           position: visible ? { x: p.x, z: p.z } : null,
           hidden: visible && p.hidden,
           rescue: p.rescue,

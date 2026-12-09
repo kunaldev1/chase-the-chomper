@@ -67,11 +67,13 @@ function Chest({
   index: number;
   viewRef: RefObject<MatchView>;
 }) {
+  const root = useRef<THREE.Group>(null);
   const lid = useRef<THREE.Group>(null);
   const glow = useRef<THREE.Mesh>(null);
   const angle = useRef(0);
   useFrame((state, dt) => {
     const chest = viewRef.current?.chests[index];
+    if (root.current) root.current.visible = chest?.present ?? false;
     const goal = chest?.looted ? 1.25 : (chest?.progress ?? 0) * 0.35;
     angle.current += (goal - angle.current) * (1 - Math.exp(-8 * Math.min(dt, 0.1)));
     if (lid.current) lid.current.rotation.x = -angle.current;
@@ -81,7 +83,7 @@ function Chest({
     }
   });
   return (
-    <group position={[at.x, 0, at.z]}>
+    <group ref={root} position={[at.x, 0, at.z]}>
       <mesh castShadow receiveShadow position={[0, 0.3, 0]}>
         <boxGeometry args={[1.2, 0.6, 0.76]} />
         <meshStandardMaterial color="#6b4a2b" roughness={0.9} />

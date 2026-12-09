@@ -80,3 +80,51 @@ export function ThrowEffects({ viewRef }: { viewRef: RefObject<MatchView> }) {
     </>
   );
 }
+
+const TRAP_POOL = 8;
+
+/** Steel-jaw traps. Survivors only see the ones close to them; the monster sees its own. */
+export function Traps({ viewRef }: { viewRef: RefObject<MatchView> }) {
+  const group = useRef<Array<THREE.Group | null>>([]);
+  useFrame(() => {
+    const traps = viewRef.current?.traps ?? [];
+    for (let i = 0; i < TRAP_POOL; i += 1) {
+      const node = group.current[i];
+      if (!node) continue;
+      const trap = traps[i];
+      node.visible = !!trap;
+      if (trap) node.position.set(trap.x, 0.05, trap.z);
+    }
+  });
+  return (
+    <>
+      {Array.from({ length: TRAP_POOL }, (_, i) => (
+        <group
+          key={i}
+          ref={(el) => {
+            group.current[i] = el;
+          }}
+          visible={false}
+        >
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.3, 0.55, 14]} />
+            <meshStandardMaterial color="#4b5563" metalness={0.7} roughness={0.4} />
+          </mesh>
+          {Array.from({ length: 8 }, (_, k) => (
+            <mesh
+              key={k}
+              position={[
+                Math.cos((k / 8) * Math.PI * 2) * 0.42,
+                0.1,
+                Math.sin((k / 8) * Math.PI * 2) * 0.42,
+              ]}
+            >
+              <coneGeometry args={[0.05, 0.22, 4]} />
+              <meshStandardMaterial color="#9ca3af" metalness={0.8} roughness={0.3} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+    </>
+  );
+}
