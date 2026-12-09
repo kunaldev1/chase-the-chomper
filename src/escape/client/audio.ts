@@ -14,7 +14,10 @@ export function stereoPan(dx: number, dz: number, yaw: number): number {
   return Math.max(-1, Math.min(1, (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / length));
 }
 
-type Effect = "door" | "chest" | "throw" | "thud";
+type Effect = "door" | "chest" | "throw" | "thud" | "slam";
+
+/** Everything is mixed this much louder than the volume slider, with a limiter to stop clipping. */
+const LEVEL = 1.9;
 
 /** Small synthesized sounds, so the game needs no audio files. */
 class EscapeAudio {
@@ -32,7 +35,7 @@ class EscapeAudio {
 
   setVolume(volume: number): void {
     this.volume = clamp01(volume);
-    if (this.master) this.master.gain.value = this.volume;
+    if (this.master) this.master.gain.value = this.volume * LEVEL;
   }
 
   private ensure(): AudioContext | null {
@@ -48,8 +51,9 @@ class EscapeAudio {
       return null;
     }
     this.master = this.context.createGain();
-    this.master.gain.value = this.volume;
-    this.master.connect(this.context.destination);
+    this.master.gain.value = this.volume * LEVEL;
+    const limiter = this.context.createDynamicsCompressor();
+    this.master.connect(limiter).connect(this.context.destination);
     const length = Math.floor(this.context.sampleRate * 0.4);
     this.noise = this.context.createBuffer(1, length, this.context.sampleRate);
     const data = this.noise.getChannelData(0);
@@ -83,7 +87,7 @@ class EscapeAudio {
     filter.frequency.value = heavy ? 260 : 520;
     const envelope = context.createGain();
     const now = context.currentTime;
-    const peak = Math.min(1, gain) * (heavy ? 1.1 : 0.7);
+    const peak = Math.min(1.5, gain) * (heavy ? 1.5 : 1);
     envelope.gain.setValueAtTime(0.0001, now);
     envelope.gain.linearRampToValueAtTime(peak, now + 0.006);
     envelope.gain.exponentialRampToValueAtTime(0.0001, now + (heavy ? 0.2 : 0.12));
@@ -117,9 +121,50 @@ class EscapeAudio {
     this.beatTimer -= dt;
     if (this.beatTimer > 0) return;
     this.beatTimer = beatInterval(fear);
-    const loud = 0.35 + 0.65 * clamp01(fear);
+    const loud = 0.6 + 0.9 * clamp01(fear);
     this.thump(0, loud);
     this.thump(0.17, loud * 0.7);
+  }
+
+  /** The monster's roar: a low growl over rumbling noise. */
+  roar(): void {
+    const context = this.ready();
+    if (!context || !this.master) return;
+    const now = context.currentTime;
+    const growl = context.createOscillator();
+    const filter = context.createBiquadFilter();
+    const envelope = context.createGain();
+    growl.type = "sawtooth";
+    growl.frequency.setValueAtTime(95, now);
+    growl.frequency.exponentialRampToValueAtTime(48, now + 1.3);
+    filter.type = "lowpass";
+    filter.frequency.value = 520;
+    envelope.gain.setValueAtTime(0.0001, now);
+    envelope.gain.linearRampToValueAtTime(0.9, now + 0.12);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, now + 1.4);
+    growl.connect(filter).connect(envelope).connect(this.master);
+    growl.start(now);
+    growl.stop(now + 1.5);
+    this.effect("door", 1.2);
+  }
+
+  /** The monster's warning that a tower was repaired: three sharp beeps. */
+  alarm(): void {
+    const context = this.ready();
+    if (!context || !this.master) return;
+    for (let i = 0; i < 3; i += 1) {
+      const beep = context.createOscillator();
+      const envelope = context.createGain();
+      const start = context.currentTime + i * 0.24;
+      beep.type = "square";
+      beep.frequency.value = i % 2 ? 660 : 880;
+      envelope.gain.setValueAtTime(0.0001, start);
+      envelope.gain.linearRampToValueAtTime(0.35, start + 0.01);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
+      beep.connect(envelope).connect(this.master);
+      beep.start(start);
+      beep.stop(start + 0.22);
+    }
   }
 
   /** One-off sounds for doors, chests and stones. */
@@ -136,12 +181,13 @@ class EscapeAudio {
       chest: { type: "bandpass", freq: 1400, length: 0.25, rate: 1.2 },
       throw: { type: "highpass", freq: 1800, length: 0.14, rate: 1.4 },
       thud: { type: "lowpass", freq: 300, length: 0.22, rate: 0.7 },
+      slam: { type: "lowpass", freq: 180, length: 0.7, rate: 0.35 },
     }[kind] as { type: BiquadFilterType; freq: number; length: number; rate: number };
     filter.type = shape.type;
     filter.frequency.value = shape.freq;
     source.playbackRate.value = shape.rate;
     envelope.gain.setValueAtTime(0.0001, now);
-    envelope.gain.linearRampToValueAtTime(Math.min(1, gain), now + 0.01);
+    envelope.gain.linearRampToValueAtTime(Math.min(1.5, gain), now + 0.01);
     envelope.gain.exponentialRampToValueAtTime(0.0001, now + shape.length);
     source.connect(filter).connect(envelope).connect(this.output(context, pan));
     source.start(now, 0, shape.length + 0.05);

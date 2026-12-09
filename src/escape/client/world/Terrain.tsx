@@ -1,17 +1,18 @@
 import { useEffect, useMemo } from "react";
-import { ESCAPE_CONFIG as C } from "../../config";
+import { ESCAPE_CONFIG as C, HOUSE_CENTRES, TEMPLE_MAP } from "../../config";
 import { Instances, type Item } from "./Instances";
 import { seededRandom } from "./random";
 import { makeGrassTexture, makeStoneTexture } from "./textures";
 
 const STONE_PATCHES = [
-  { x: 0, z: 0, width: 34, depth: 22 },
-  { x: 0, z: 15.5, width: 5, depth: 9 },
-  { x: 0, z: 22, width: 9, depth: 6 },
-  { x: 0, z: -14.5, width: 5, depth: 7 },
-  { x: 0, z: -19, width: 9, depth: 6 },
-  { x: -26, z: -8, width: 9, depth: 8 },
-  { x: 26, z: -8, width: 9, depth: 8 },
+  // The temple courtyard, the paths to the gate and to the monster's den.
+  { x: 0, z: 0, width: 50, depth: 34 },
+  { x: 0, z: 27.5, width: 6, depth: 21 },
+  { x: 0, z: -23.5, width: 6, depth: 13 },
+  { x: 0, z: -30, width: 10, depth: 8 },
+  // Each tower stands on a stone pad, and each building has a stone floor.
+  ...TEMPLE_MAP.mechanisms.map((m) => ({ x: m.x, z: m.z, width: 10, depth: 9 })),
+  ...HOUSE_CENTRES.map((c) => ({ x: c.x, z: c.z, width: 9.4, depth: 5.4 })),
 ];
 
 const inStone = (x: number, z: number, margin: number) =>
@@ -22,9 +23,9 @@ const inStone = (x: number, z: number, margin: number) =>
 function buildGrass(): Item[] {
   const random = seededRandom(5);
   const items: Item[] = [];
-  while (items.length < 5200) {
-    const x = (random() - 0.5) * 70;
-    const z = (random() - 0.5) * 54;
+  while (items.length < 9500) {
+    const x = (random() - 0.5) * 112;
+    const z = (random() - 0.5) * 88;
     if (inStone(x, z, 0.3)) continue;
     const height = 0.7 + random() * 1.1;
     items.push({
@@ -69,10 +70,10 @@ function buildTrees(): { trunks: Item[]; crowns: Item[]; upper: Item[] } {
   const trunks: Item[] = [];
   const crowns: Item[] = [];
   const upper: Item[] = [];
-  while (trunks.length < 150) {
-    const x = (random() - 0.5) * 150;
-    const z = (random() - 0.5) * 120;
-    if (Math.abs(x) < 38 && Math.abs(z) < 30) continue;
+  while (trunks.length < 230) {
+    const x = (random() - 0.5) * 220;
+    const z = (random() - 0.5) * 170;
+    if (Math.abs(x) < 56 && Math.abs(z) < 44) continue;
     const size = 0.8 + random() * 1.0;
     const green = `hsl(${105 + random() * 30} 40% ${12 + random() * 10}%)`;
     trunks.push({ position: [x, 1.6 * size, z], scale: [size, size, size], color: "#3b2a1c" });
@@ -104,7 +105,7 @@ export function Terrain() {
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[240, 240]} />
+        <planeGeometry args={[420, 420]} />
         <meshStandardMaterial map={grassTexture} roughness={1} />
       </mesh>
       {STONE_PATCHES.map((p) => (

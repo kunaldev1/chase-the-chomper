@@ -39,9 +39,9 @@ function Mechanism({
       material.emissiveIntensity = 0.6 + progress * 1.6;
     }
     if (beam.current) {
-      const height = Math.max(0.01, progress * 5);
+      const height = Math.max(0.01, progress * 14);
       beam.current.scale.y = height;
-      beam.current.position.y = 1.2 + height / 2;
+      beam.current.position.y = 6.4 + height / 2;
       const material = beam.current.material as THREE.MeshStandardMaterial;
       material.emissive.copy(color);
       material.emissiveIntensity = 1.5 + (active ? Math.sin(t * 30) * 0.5 : 0);
@@ -49,7 +49,7 @@ function Mechanism({
     }
     if (crystal.current) {
       crystal.current.rotation.y = t * (active ? 4 : 1);
-      crystal.current.position.y = 1.9 + Math.sin(t * 2) * 0.08;
+      crystal.current.position.y = 5.8 + Math.sin(t * 2) * 0.1;
       const material = crystal.current.material as THREE.MeshStandardMaterial;
       material.emissive.copy(color);
     }
@@ -74,20 +74,25 @@ function Mechanism({
         <cylinderGeometry args={[2.4, 2.5, 0.2, 20]} />
         <meshStandardMaterial color="#7d8581" roughness={0.95} />
       </mesh>
-      <mesh castShadow position={[0, 0.7, 0]}>
-        <cylinderGeometry args={[0.55, 0.7, 1.0, 8]} />
+      {/* The tower: a stone shaft with a glowing crystal at the top. */}
+      <mesh castShadow receiveShadow position={[0, 2.8, 0]}>
+        <cylinderGeometry args={[0.7, 1.05, 5.2, 8]} />
+        <meshStandardMaterial color="#8f9692" roughness={0.95} />
+      </mesh>
+      <mesh castShadow position={[0, 5.55, 0]}>
+        <cylinderGeometry args={[1.0, 0.75, 0.4, 8]} />
         <meshStandardMaterial color="#9aa09b" roughness={0.9} />
       </mesh>
       <mesh ref={ring} position={[0, 0.25, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <torusGeometry args={[1.7, 0.08, 8, 40]} />
         <meshStandardMaterial color="#444" emissive="#f59e0b" emissiveIntensity={0.6} />
       </mesh>
-      <mesh ref={crystal} position={[0, 1.9, 0]}>
-        <octahedronGeometry args={[0.35, 0]} />
+      <mesh ref={crystal} position={[0, 5.8, 0]}>
+        <octahedronGeometry args={[0.55, 0]} />
         <meshStandardMaterial color="#ffffff" emissive="#f59e0b" emissiveIntensity={1.4} />
       </mesh>
-      <mesh ref={beam} position={[0, 1.2, 0]}>
-        <cylinderGeometry args={[0.1, 0.1, 1, 8]} />
+      <mesh ref={beam} position={[0, 6.4, 0]}>
+        <cylinderGeometry args={[0.16, 0.16, 1, 8]} />
         <meshStandardMaterial color="#ffffff" emissive="#f59e0b" transparent opacity={0.7} />
       </mesh>
       <group ref={sparks} visible={false}>

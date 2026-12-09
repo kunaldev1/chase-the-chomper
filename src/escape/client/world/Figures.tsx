@@ -2,10 +2,27 @@ import { useRef, useState, type RefObject } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import type * as THREE from "three";
+import { CUTSCENE } from "../../config";
 import type { MatchView } from "../../match";
 import type { Shown } from "./shared";
 
 const SURVIVOR_COLORS = ["#38bdf8", "#facc15", "#a78bfa", "#34d399", "#fb7185", "#fb923c"];
+
+/** The axe arm: held forward, raised overhead, then slammed down, following the ending's timing. */
+function axeAngle(t: number | null): number {
+  const rest = -1.1;
+  const high = -2.8;
+  const down = 0.5;
+  if (t === null || t < CUTSCENE.roarUntil) return rest;
+  if (t < CUTSCENE.raiseUntil) {
+    return (
+      rest + (high - rest) * ((t - CUTSCENE.roarUntil) / (CUTSCENE.raiseUntil - CUTSCENE.roarUntil))
+    );
+  }
+  if (t < CUTSCENE.slamAt) return high;
+  const swing = Math.min(1, (t - CUTSCENE.slamAt) / 0.2);
+  return high + (down - high) * swing;
+}
 
 function turnToward(from: number, to: number, amount: number): number {
   let diff = (to - from) % (Math.PI * 2);
@@ -99,6 +116,23 @@ function Monster({ refs, aura }: { refs: LimbRefs; aura: RefObject<THREE.Mesh | 
             <boxGeometry args={[0.24, 0.95, 0.24]} />
             <meshStandardMaterial color="#3b1450" roughness={0.8} />
           </mesh>
+          {side > 0 && (
+            <group position={[0, -0.95, 0]}>
+              {/* A huge axe: a long handle with a heavy blade at the far end. */}
+              <mesh castShadow position={[0, -0.7, 0]}>
+                <cylinderGeometry args={[0.07, 0.07, 2.6, 8]} />
+                <meshStandardMaterial color="#4a3426" roughness={0.9} />
+              </mesh>
+              <mesh castShadow position={[0, -1.85, 0.32]}>
+                <boxGeometry args={[0.14, 0.95, 0.85]} />
+                <meshStandardMaterial color="#9ca3af" metalness={0.8} roughness={0.35} />
+              </mesh>
+              <mesh position={[0, -1.85, 0.74]}>
+                <boxGeometry args={[0.05, 0.95, 0.06]} />
+                <meshStandardMaterial color="#e5e7eb" metalness={0.9} roughness={0.2} />
+              </mesh>
+            </group>
+          )}
         </group>
       ))}
       {([-1, 1] as const).map((side) => (
@@ -198,13 +232,20 @@ export function Figure({
       setLabelShown(closeEnough);
     }
 
-    const downed = player.status === "downed";
+    const cut = view.cutscene;
+    const struck = !!cut && cut.victimId === id && cut.t >= CUTSCENE.slamAt;
+    const downed = player.status === "downed" || struck;
     cycle.current += speed * dt * 1.7;
     const swing = downed ? 0 : Math.sin(cycle.current) * Math.min(1, speed / 3) * 0.9;
     if (refs.leftLeg.current) refs.leftLeg.current.rotation.x = swing;
     if (refs.rightLeg.current) refs.rightLeg.current.rotation.x = -swing;
     if (refs.leftArm.current) refs.leftArm.current.rotation.x = -swing * 0.8;
-    if (refs.rightArm.current) refs.rightArm.current.rotation.x = swing * 0.8;
+    if (refs.rightArm.current) {
+      // The monster holds the axe out in front; in the ending it lifts it high and brings it down.
+      refs.rightArm.current.rotation.x = isMonster
+        ? axeAngle(cut?.t ?? null) + swing * 0.3
+        : swing * 0.8;
+    }
 
     // Downed players lie on the ground, hidden players crouch in the bush.
     const scale = isMonster ? 1.25 : 1;

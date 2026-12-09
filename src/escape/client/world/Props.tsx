@@ -1,7 +1,7 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import type * as THREE from "three";
-import { COLLIDERS, TEMPLE_MAP, type Collider } from "../../config";
+import { COLLIDERS, HIDING_SPOTS, HOUSE_CENTRES, TEMPLE_MAP, type Collider } from "../../config";
 import type { MatchView } from "../../match";
 import { seededRandom } from "./random";
 import type { Shown } from "./shared";
@@ -174,29 +174,31 @@ export function Bushes({
 }) {
   return (
     <>
-      {TEMPLE_MAP.hidingSpots.map((spot) => (
+      {HIDING_SPOTS.map((spot) => (
         <Bush key={`${spot.x},${spot.z}`} at={spot} viewRef={viewRef} shown={shown} />
       ))}
     </>
   );
 }
 
-const TORCHES = [
-  { x: -3.6, z: 21.5 },
-  { x: 3.6, z: 21.5 },
-  { x: -5, z: 16 },
-  { x: 5, z: 16 },
-  { x: -11, z: 2 },
-  { x: 11, z: 2 },
-  { x: -11, z: -8 },
-  { x: 11, z: -8 },
-  { x: -23, z: -5 },
-  { x: 23, z: -5 },
-  { x: -29, z: -10 },
-  { x: 29, z: -10 },
-  { x: -5, z: -17 },
-  { x: 5, z: -17 },
-] as const;
+const TORCHES: ReadonlyArray<{ x: number; z: number }> = [
+  { x: -3.6, z: TEMPLE_MAP.gate.z - 1.5 },
+  { x: 3.6, z: TEMPLE_MAP.gate.z - 1.5 },
+  { x: -5, z: TEMPLE_MAP.survivorSpawn.z - 2 },
+  { x: 5, z: TEMPLE_MAP.survivorSpawn.z - 2 },
+  { x: -5, z: TEMPLE_MAP.monsterSpawn.z + 2 },
+  { x: 5, z: TEMPLE_MAP.monsterSpawn.z + 2 },
+  { x: -15, z: 3 },
+  { x: 15, z: 3 },
+  { x: -15, z: -11 },
+  { x: 15, z: -11 },
+  ...TEMPLE_MAP.mechanisms.flatMap((m) => [
+    { x: m.x - 3.5, z: m.z + 3.5 },
+    { x: m.x + 3.5, z: m.z + 3.5 },
+  ]),
+  // One beside each building door.
+  ...HOUSE_CENTRES.map((c) => ({ x: c.x + 2.4, z: c.z + 4.2 })),
+];
 /** Real light is expensive, so only a few lights exist and they move to the torches nearest to you. */
 const LIGHT_COUNT = 4;
 

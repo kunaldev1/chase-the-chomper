@@ -17,7 +17,11 @@ function RoomSession({
   onLeave: () => void;
 }) {
   const { view, status, error, send, forget } = useRoom(serverUrl, code, name);
-  const playing = view?.phase === "preparing" || view?.phase === "hunting";
+  const playing =
+    view?.phase === "preparing" ||
+    view?.phase === "hunting" ||
+    view?.phase === "doom" ||
+    view?.phase === "cutscene";
   const leave = () => {
     forget();
     onLeave();
