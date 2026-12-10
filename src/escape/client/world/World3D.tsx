@@ -5,7 +5,7 @@ import { PerformanceMonitor } from "@react-three/drei";
 import { CUTSCENE, TEMPLE_MAP } from "../../config";
 import type { MatchView } from "../../match";
 import { Figure } from "./Figures";
-import { ThrowEffects, Traps } from "./Effects";
+import { CutsceneFx, ThrowEffects, Traps } from "./Effects";
 import { Gate, Mechanisms } from "./Objectives";
 import { Bushes, SolidProps, Torches } from "./Props";
 import { FOV_LIMITS, PITCH_LIMITS, type CameraAngles, type Shown } from "./shared";
@@ -35,24 +35,47 @@ function FirstPersonCamera({
     if (!view || !map) return;
     const camera = state.camera as THREE.PerspectiveCamera;
 
-    // The ending scene: a film camera beside the gate instead of anyone's eyes.
+    // The ending scene: a film camera with three shots: a side-on chase, a push in at the catch,
+    // and a low, shaking close-up as the axe falls.
     if (view.cutscene) {
       const victim = map.get(view.cutscene.victimId ?? "");
       const monsterId = view.players.find((p) => p.role === "monster")?.id ?? "";
       const monster = map.get(monsterId);
       if (victim && monster) {
         const t = view.cutscene.t;
-        const closer = Math.min(1, Math.max(0, (t - CUTSCENE.catchAt) / 1.4));
-        const focusZ = (victim.z + monster.z) / 2;
+        const mid = { x: (victim.x + monster.x) / 2, z: (victim.z + monster.z) / 2 };
+        let goal: THREE.Vector3;
+        let look: THREE.Vector3;
+        let fov = 55;
+        if (t < CUTSCENE.catchAt) {
+          goal = new THREE.Vector3(victim.x + 10, 2.2, mid.z + 2);
+          look = new THREE.Vector3(victim.x, 1.4, mid.z);
+        } else if (t < CUTSCENE.slamAt) {
+          const push = Math.min(1, (t - CUTSCENE.catchAt) / 1.2);
+          goal = new THREE.Vector3(
+            victim.x + 6 - push * 2.6,
+            1.1 - push * 0.3,
+            victim.z - 3 - push,
+          );
+          look = new THREE.Vector3(victim.x, 1.5 + push * 1.2, victim.z - 1);
+          fov = 55 - push * 12;
+        } else {
+          goal = new THREE.Vector3(victim.x + 3.4, 0.7, victim.z - 4);
+          look = new THREE.Vector3(victim.x, 2.2, victim.z - 1);
+          fov = 40;
+        }
+        const follow = 1 - Math.exp(-5 * dt);
+        if (t < 0.05) camera.position.copy(goal);
+        else camera.position.lerp(goal, follow);
+        // Shake while the monster roars and hard when the axe lands.
         const roar = t > CUTSCENE.catchAt && t < CUTSCENE.roarUntil ? 0.08 : 0;
-        camera.position.set(
-          TEMPLE_MAP.gate.x + 11 - closer * 6.5 + (Math.random() - 0.5) * roar,
-          2.8 - closer * 1.5 + (Math.random() - 0.5) * roar,
-          focusZ - closer * 2 + (Math.random() - 0.5) * roar,
-        );
-        camera.lookAt(victim.x, 1.4 + closer * 1.2, focusZ + closer * 0.8);
-        if (Math.abs(camera.fov - 55) > 0.01) {
-          camera.fov = 55;
+        const slam = t >= CUTSCENE.slamAt ? Math.max(0, 0.5 - (t - CUTSCENE.slamAt)) * 0.9 : 0;
+        const shake = roar + slam;
+        camera.position.x += (Math.random() - 0.5) * shake;
+        camera.position.y += (Math.random() - 0.5) * shake;
+        camera.lookAt(look);
+        if (Math.abs(camera.fov - fov) > 0.01) {
+          camera.fov += (fov - camera.fov) * (1 - Math.exp(-6 * dt));
           camera.updateProjectionMatrix();
         }
       }
@@ -161,7 +184,8 @@ export function World3D({ view, angles }: { view: MatchView; angles: RefObject<C
       <Chests viewRef={viewRef} />
       <ThrowEffects viewRef={viewRef} />
       <Traps viewRef={viewRef} />
-      <Torches />
+      <CutsceneFx viewRef={viewRef} shown={shown} />
+      <Torches viewRef={viewRef} />
       <Mechanisms viewRef={viewRef} />
       <Gate viewRef={viewRef} />
       {view.players.map((player, index) => (

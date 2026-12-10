@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { recordEscapeResult } from "../../account/store";
 import { ESCAPE_CONFIG as C } from "../config";
 import type { MatchView } from "../match";
 import { panel, primaryButton } from "./styles";
@@ -18,6 +20,30 @@ export function Lobby({ view, code, onStart }: LobbyProps) {
   const earned = finished ? (me?.coins ?? 0) : 0;
   const wallet = finished ? creditOnce(`${code}:${view.round}`, earned) : getWallet();
   const monster = view.players.find((p) => p.role === "monster");
+
+  // Experience and stats for the profile, counted once per match.
+  useEffect(() => {
+    if (!finished || !me?.role || !view.winner) return;
+    recordEscapeResult({
+      key: `${code}:${view.round}`,
+      role: me.role,
+      won: me.role === "monster" ? view.winner === "monster" : view.winner === "survivors",
+      escaped: me.status === "escaped",
+      coins: me.coins ?? 0,
+      towers: me.towers ?? 0,
+      kills: me.kills ?? 0,
+    });
+  }, [
+    finished,
+    code,
+    view.round,
+    view.winner,
+    me?.role,
+    me?.status,
+    me?.coins,
+    me?.towers,
+    me?.kills,
+  ]);
 
   return (
     <div className={`${panel} space-y-3`}>

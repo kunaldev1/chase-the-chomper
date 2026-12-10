@@ -43,6 +43,16 @@ export interface Player extends Point {
   burstFor: number;
   cooldowns: Record<Ability, number>;
   coins: number;
+  /** Towers this survivor helped repair. */
+  towers: number;
+  /** Seconds until the next skill check while repairing, and time left on the current one. */
+  skillIn: number;
+  skillLeft: number;
+  skillHits: number;
+  skillMisses: number;
+  /** Set when the player pressed the skill key in time; used on the next tick. */
+  skillPressed: boolean;
+  lastLoot: LootResult | null;
   /** Monster only: survivors it captured, and traps that caught someone. */
   kills: number;
   trapHits: number;
@@ -56,6 +66,15 @@ export interface Player extends Point {
   doorHold: number;
   /** Set after a door toggled, until Use is released, so one press does one toggle. */
   useLatch: boolean;
+}
+
+export interface LootResult {
+  /** Counts up, so a screen can tell a new reward from an old one. */
+  seq: number;
+  chest: number;
+  coins: number;
+  stones: number;
+  adrenaline: boolean;
 }
 
 export interface Noise {
@@ -135,6 +154,13 @@ function distanceToSegment(p: Point, a: Point, b: Point): number {
 
 const freshPlayerState = () => ({
   coins: 0,
+  towers: 0,
+  skillIn: 0,
+  skillLeft: 0,
+  skillHits: 0,
+  skillMisses: 0,
+  skillPressed: false,
+  lastLoot: null as LootResult | null,
   kills: 0,
   trapHits: 0,
   adrenaline: 0,
@@ -160,6 +186,14 @@ export class EscapeMatch {
   noises: Noise[] = [];
   traps: Trap[] = [];
   alarms: Alarm[] = [];
+  /** Seconds until each tower can be sabotaged again. */
+  towerLock: number[] = TEMPLE_MAP.mechanisms.map(() => 0);
+  /** Counts how many times each tower was sabotaged, so screens can show it. */
+  towerHits: number[] = TEMPLE_MAP.mechanisms.map(() => 0);
+  blackoutFor = 0;
+  private nextBlackout = 0;
+  private huntClock = 0;
+  private lootSeq = 0;
   /** Who has worked on each tower, so everyone who helped is paid when it is repaired. */
   private towerWorkers: Array<Set<string>> = TEMPLE_MAP.mechanisms.map(() => new Set<string>());
   private nextTrapId = 1;
@@ -173,6 +207,18 @@ export class EscapeMatch {
 
   constructor(private random: () => number = Math.random) {
     this.chests = this.newChests();
+  }
+
+  private nextSkillGap(): number {
+    return C.SKILL_MIN_GAP + this.random() * (C.SKILL_MAX_GAP - C.SKILL_MIN_GAP);
+  }
+
+  /** The player pressed the skill key. It only counts if a check is showing. */
+  skillCheck(id: string): boolean {
+    const p = this.find(id);
+    if (!p || p.role !== "survivor" || p.status !== "active" || p.skillLeft <= 0) return false;
+    p.skillPressed = true;
+    return true;
   }
 
   /** Rolls which chests exist this match and what is in them. */
@@ -293,6 +339,13 @@ export class EscapeMatch {
     this.noises = [];
     this.traps = [];
     this.alarms = [];
+    this.towerLock = TEMPLE_MAP.mechanisms.map(() => 0);
+    this.towerHits = TEMPLE_MAP.mechanisms.map(() => 0);
+    this.blackoutFor = 0;
+    this.huntClock = 0;
+    this.lootSeq = 0;
+    this.nextBlackout = C.BLACKOUT_FIRST + this.random() * C.BLACKOUT_GAP_MIN;
+    for (const p of this.players) p.skillIn = this.nextSkillGap();
     this.towerWorkers = TEMPLE_MAP.mechanisms.map(() => new Set<string>());
     this.doomTime = 0;
     this.cutsceneTime = 0;
@@ -330,6 +383,7 @@ export class EscapeMatch {
         .filter((p) => p.protectedFor <= 0 && distance(p, monster) <= C.ATTACK_RANGE)
         .sort((a, b) => distance(a, monster) - distance(b, monster))[0];
       if (target) this.down(target, monster);
+      else this.sabotageTower(monster);
     } else if (ability === "burst") {
       monster.cooldowns.burst = C.BURST_COOLDOWN;
       monster.burstFor = C.BURST_SECONDS;
@@ -355,6 +409,24 @@ export class EscapeMatch {
     p.bleedOut = C.BLEED_OUT_SECONDS;
     if (p.downs >= C.MAX_DOWNS) this.capture(p, monster);
     else p.status = "downed";
+  }
+
+  /**
+   * The monster can smash a tower someone has started repairing, undoing a little of the work.
+   * Each tower can only be hit now and then, so the monster cannot hold the game back for good.
+   */
+  private sabotageTower(monster: Player): void {
+    const index = TEMPLE_MAP.mechanisms.findIndex(
+      (spot, i) =>
+        distance(monster, spot) <= C.TOWER_ATTACK_RANGE &&
+        this.mechanisms[i]! > 0 &&
+        this.mechanisms[i]! < 1 &&
+        this.towerLock[i]! <= 0,
+    );
+    if (index < 0) return;
+    this.mechanisms[index] = Math.max(0, this.mechanisms[index]! - C.TOWER_DAMAGE);
+    this.towerLock[index] = C.TOWER_LOCK_SECONDS;
+    this.towerHits[index] = this.towerHits[index]! + 1;
   }
 
   /** Takes a survivor out of the match. The monster is paid for every one it catches. */
@@ -415,6 +487,16 @@ export class EscapeMatch {
     if (this.phase === "doom") {
       this.updateDoom(dt);
       return;
+    }
+    this.huntClock += dt;
+    this.blackoutFor = Math.max(0, this.blackoutFor - dt);
+    if (this.huntClock >= this.nextBlackout) {
+      this.blackoutFor = C.BLACKOUT_SECONDS;
+      this.nextBlackout =
+        this.huntClock +
+        C.BLACKOUT_SECONDS +
+        C.BLACKOUT_GAP_MIN +
+        this.random() * (C.BLACKOUT_GAP_MAX - C.BLACKOUT_GAP_MIN);
     }
     this.updateObjectives(dt);
     for (const alarm of this.alarms) alarm.age += dt;
@@ -585,8 +667,8 @@ export class EscapeMatch {
     const speed =
       p.role === "monster"
         ? p.burstFor > 0
-          ? C.MONSTER_BURST_SPEED
-          : C.MONSTER_SPEED
+          ? C.MONSTER_BURST_SPEED * this.rage()
+          : C.MONSTER_SPEED * this.rage()
         : (sprinting ? C.SURVIVOR_SPRINT_SPEED : C.SURVIVOR_SPEED) *
           (p.boostFor > 0 ? C.ADRENALINE_SPEED : 1);
     const steps = Math.max(1, Math.ceil((speed * dt) / MAX_STEP));
@@ -609,6 +691,12 @@ export class EscapeMatch {
     }
     p.hidden =
       p.role === "survivor" && !moving && HIDING_SPOTS.some((spot) => distance(p, spot) <= 1.2);
+  }
+
+  /** The monster speeds up as towers are repaired, and a little more in a blackout. */
+  private rage(): number {
+    const repaired = this.mechanisms.filter((progress) => progress >= 1).length;
+    return 1 + C.RAGE_PER_TOWER * repaired + (this.blackoutFor > 0 ? 0.1 : 0);
   }
 
   private chase(monster: Player, dt: number): void {
@@ -658,25 +746,61 @@ export class EscapeMatch {
       }
     }
 
+    this.towerLock = this.towerLock.map((left) => Math.max(0, left - dt));
+    const repairing = new Set<string>();
     TEMPLE_MAP.mechanisms.forEach((spot, index) => {
       const crew = helpers.filter((h) => !busy.has(h.id) && distance(h, spot) <= C.INTERACT_RANGE);
-      const workers = crew.length;
       if (this.mechanisms[index]! >= 1) return;
-      for (const h of crew) this.towerWorkers[index]!.add(h.id);
+      for (const h of crew) {
+        this.towerWorkers[index]!.add(h.id);
+        repairing.add(h.id);
+      }
       // A second helper speeds the work up, which rewards teamwork.
-      const rate = workers === 0 ? 0 : 1 + (Math.min(workers, 2) - 1) * 0.6;
-      this.mechanisms[index] = Math.min(
-        1,
-        this.mechanisms[index]! + (rate * dt) / C.MECHANISM_SECONDS,
-      );
+      const rate = crew.length === 0 ? 0 : 1 + (Math.min(crew.length, 2) - 1) * 0.6;
+      let progress = this.mechanisms[index]! + (rate * dt) / C.MECHANISM_SECONDS;
+
+      // Skill checks: hit them for a bonus; miss them and the tower slips back and the monster is told.
+      for (const h of crew) {
+        if (h.skillLeft > 0) {
+          if (h.skillPressed) {
+            progress += C.SKILL_BONUS;
+            h.skillHits += 1;
+            h.skillLeft = 0;
+            h.skillIn = this.nextSkillGap();
+          } else {
+            h.skillLeft -= dt;
+            if (h.skillLeft <= 0) {
+              progress -= C.SKILL_PENALTY;
+              h.skillMisses += 1;
+              h.skillIn = this.nextSkillGap();
+              this.alarms.push({ tower: index, x: spot.x, z: spot.z, age: 0 });
+            }
+          }
+        } else {
+          h.skillIn -= dt;
+          if (h.skillIn <= 0) h.skillLeft = C.SKILL_WINDOW;
+        }
+        h.skillPressed = false;
+      }
+      this.mechanisms[index] = Math.max(0, Math.min(1, progress));
       if (this.mechanisms[index]! < 1) return;
       // Everyone who helped is paid, and the monster's map flashes where it happened.
       for (const id of this.towerWorkers[index]!) {
         const worker = this.find(id);
-        if (worker) worker.coins += C.TOWER_REWARD;
+        if (worker) {
+          worker.coins += C.TOWER_REWARD;
+          worker.towers += 1;
+        }
       }
       this.alarms.push({ tower: index, x: spot.x, z: spot.z, age: 0 });
     });
+    // Anyone not at a tower is not being tested.
+    for (const p of this.players) {
+      if (!repairing.has(p.id)) {
+        p.skillLeft = 0;
+        p.skillPressed = false;
+      }
+    }
 
     this.updateChests(helpers, busy, dt);
     this.updateDoors(busy, dt);
@@ -710,9 +834,13 @@ export class EscapeMatch {
       if (chest.progress < 1) return;
       chest.progress = 1;
       chest.looted = true;
-      near.stones = Math.min(C.MAX_STONES, near.stones + spot.loot);
+      const stones = Math.min(C.MAX_STONES, near.stones + spot.loot) - near.stones;
+      near.stones += stones;
       near.coins += chest.coins;
-      if (chest.adrenaline) near.adrenaline = Math.min(C.MAX_ADRENALINE, near.adrenaline + 1);
+      const adrenaline = chest.adrenaline && near.adrenaline < C.MAX_ADRENALINE;
+      if (adrenaline) near.adrenaline += 1;
+      this.lootSeq += 1;
+      near.lastLoot = { seq: this.lootSeq, chest: index, coins: chest.coins, stones, adrenaline };
     });
   }
 
@@ -788,7 +916,19 @@ export class EscapeMatch {
       you: viewerId,
       hostId: this.hostId,
       timeLeft: Math.ceil(this.timeLeft),
-      mechanisms: [...this.mechanisms],
+      // The monster only learns that a tower is done, never how far along anyone is.
+      mechanisms:
+        viewer?.role === "monster"
+          ? this.mechanisms.map((progress) => (progress >= 1 ? 1 : 0))
+          : [...this.mechanisms],
+      towerLock: [...this.towerLock],
+      towerHits: [...this.towerHits],
+      blackout: Math.round(this.blackoutFor * 10) / 10,
+      skill:
+        viewer && viewer.skillLeft > 0 ? { left: viewer.skillLeft, window: C.SKILL_WINDOW } : null,
+      skillHits: viewer?.skillHits ?? 0,
+      skillMisses: viewer?.skillMisses ?? 0,
+      loot: viewer?.lastLoot ?? null,
       gateOpen: this.gateOpen,
       winner: this.winner,
       stamina: viewer?.stamina ?? 0,
@@ -846,6 +986,7 @@ export class EscapeMatch {
           connected: p.connected,
           coins: p.id === viewerId || this.phase === "results" ? p.coins : null,
           kills: this.phase === "results" ? p.kills : null,
+          towers: this.phase === "results" ? p.towers : null,
           trapHits: this.phase === "results" ? p.trapHits : null,
           trapped: visible && p.trappedFor > 0,
           position: visible ? { x: p.x, z: p.z } : null,

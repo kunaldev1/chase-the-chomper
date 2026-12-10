@@ -33,8 +33,11 @@ function hunting(count = 3) {
 }
 
 const place = (player: Player, point: Point) => Object.assign(player, { x: point.x, z: point.z });
-const hold = (match: EscapeMatch, p: Player) =>
+const hold = (match: EscapeMatch, p: Player, skillChecks = false) => {
+  // Most tests are about other rules, so they switch the random skill checks off.
+  if (!skillChecks) p.skillIn = Number.POSITIVE_INFINITY;
   match.setInput(p.id, { x: 0, z: 0, sprint: false, interact: true });
+};
 
 describe("lobby", () => {
   it("needs three players and the host to start", () => {
@@ -474,5 +477,111 @@ describe("room messages", () => {
     back.send({ type: "rejoin", token: secret });
     expect(back.inbox.at(-1)!.state!.you).toBe("p2");
     expect(JSON.stringify(back.inbox)).not.toContain("secret-");
+  });
+});
+
+describe("tower pressure", () => {
+  it("lets the monster smash a half-built tower, but only once per lock", () => {
+    const { match, monster } = hunting();
+    const tower = TEMPLE_MAP.mechanisms[0]!;
+    match.mechanisms[0] = 0.5;
+    place(monster, { x: tower.x + 1, z: tower.z + 1 });
+    monster.cooldowns.attack = 0;
+    match.useAbility(monster.id, "attack");
+    expect(match.mechanisms[0]).toBeCloseTo(0.5 - C.TOWER_DAMAGE, 5);
+    expect(match.towerHits[0]).toBe(1);
+    monster.cooldowns.attack = 0;
+    match.useAbility(monster.id, "attack");
+    expect(match.mechanisms[0]).toBeCloseTo(0.5 - C.TOWER_DAMAGE, 5);
+    run(match, C.TOWER_LOCK_SECONDS + 0.2);
+    monster.cooldowns.attack = 0;
+    place(monster, { x: tower.x + 1, z: tower.z + 1 });
+    match.useAbility(monster.id, "attack");
+    expect(match.towerHits[0]).toBe(2);
+  });
+
+  it("ignores towers that are untouched or finished", () => {
+    const { match, monster } = hunting();
+    const tower = TEMPLE_MAP.mechanisms[1]!;
+    place(monster, { x: tower.x + 1, z: tower.z });
+    match.useAbility(monster.id, "attack");
+    expect(match.towerHits[1]).toBe(0);
+    match.mechanisms[1] = 1;
+    monster.cooldowns.attack = 0;
+    match.useAbility(monster.id, "attack");
+    expect(match.towerHits[1]).toBe(0);
+  });
+
+  it("only tells the monster which towers are finished, not how far along they are", () => {
+    const { match, monster, survivors } = hunting();
+    match.mechanisms[0] = 0.4;
+    match.mechanisms[1] = 1;
+    expect(match.viewFor(monster.id).mechanisms.slice(0, 2)).toEqual([0, 1]);
+    expect(match.viewFor(survivors[0]!.id).mechanisms[0]).toBeCloseTo(0.4, 5);
+  });
+
+  it("rewards a skill check hit and punishes a miss with an alarm", () => {
+    const { match, monster, survivors } = hunting();
+    place(monster, { x: 0, z: 0 });
+    const tower = TEMPLE_MAP.mechanisms[0]!;
+    const p = place(survivors[0]!, tower);
+    hold(match, p, true);
+    p.skillIn = 0.05;
+    run(match, 0.3);
+    expect(p.skillLeft).toBeGreaterThan(0);
+    expect(match.viewFor(p.id).skill).not.toBeNull();
+    const before = match.mechanisms[0]!;
+    expect(match.skillCheck(p.id)).toBe(true);
+    match.tick(0.1);
+    expect(p.skillHits).toBe(1);
+    expect(match.mechanisms[0]! - before).toBeGreaterThan(C.SKILL_BONUS - 0.01);
+
+    p.skillIn = 0.05;
+    run(match, C.SKILL_WINDOW + 0.5);
+    expect(p.skillMisses).toBe(1);
+    expect(match.viewFor(monster.id).alarms.length).toBeGreaterThan(0);
+  });
+
+  it("ignores a skill key press when no check is showing", () => {
+    const { match, survivors } = hunting();
+    expect(match.skillCheck(survivors[0]!.id)).toBe(false);
+  });
+
+  it("makes the monster faster for every tower repaired", () => {
+    const { match, monster } = hunting();
+    place(monster, { x: 0, z: -20 });
+    match.setInput(monster.id, { x: 0, z: 1, sprint: false, interact: false });
+    run(match, 1);
+    const slow = Math.abs(monster.z - -20);
+    place(monster, { x: 0, z: -20 });
+    match.mechanisms[0] = 1;
+    match.mechanisms[1] = 1;
+    run(match, 1);
+    const fast = Math.abs(monster.z - -20);
+    expect(fast).toBeGreaterThan(slow);
+  });
+
+  it("starts a blackout during the hunt and clears it again", () => {
+    const { match, survivors } = hunting();
+    expect(match.viewFor(survivors[0]!.id).blackout).toBe(0);
+    run(match, C.BLACKOUT_FIRST + C.BLACKOUT_GAP_MIN + 1);
+    run(match, 0);
+    let seen = false;
+    for (let i = 0; i < 4000; i += 1) {
+      match.tick(0.1);
+      if (match.phase !== "hunting") break;
+      if (match.viewFor(survivors[0]!.id).blackout > 0) seen = true;
+    }
+    expect(seen).toBe(true);
+  });
+
+  it("tells the opener what a chest gave", () => {
+    const { match, survivors } = hunting();
+    const p = place(survivors[0]!, CHESTS[0]!);
+    expect(match.viewFor(p.id).loot).toBeNull();
+    hold(match, p);
+    run(match, 8);
+    const loot = match.viewFor(p.id).loot;
+    if (match.chests[0]!.looted) expect(loot?.chest).toBe(0);
   });
 });

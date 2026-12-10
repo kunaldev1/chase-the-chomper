@@ -9,6 +9,7 @@ import {
 import { CHESTS, CUTSCENE, DOORS, ESCAPE_CONFIG as C } from "../config";
 import type { Ability, MatchView } from "../match";
 import { escapeAudio, beatInterval } from "./audio";
+import { Blackout, SkillCheck, ToastList, useToasts } from "./Overlays";
 import { actionForKey, type Control } from "./input";
 import { promptFor } from "./interactions";
 import { SettingsPanel } from "./SettingsPanel";
@@ -152,6 +153,19 @@ function CutsceneOverlay({ t }: { t: number }) {
           </span>
         </div>
       )}
+      {t >= CUTSCENE.slamAt && t < CUTSCENE.slamAt + 0.35 && (
+        <div
+          className="pointer-events-none absolute inset-0 bg-white"
+          style={{ opacity: 0.85 * (1 - (t - CUTSCENE.slamAt) / 0.35) }}
+        />
+      )}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(ellipse at center, transparent 45%, rgba(120,0,0,0.65) 100%)",
+        }}
+      />
       <div
         className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black"
         style={{ opacity: black }}
@@ -373,6 +387,7 @@ export function HuntView({
     }
   }, [view, me, isMonster]);
 
+  const toasts = useToasts(view, isMonster);
   const useKey = keyLabel(settings.bindings.interact);
   const prompt = settingsOpen ? null : promptFor(view, useKey);
   const stunned = !!me?.stunned;
@@ -463,6 +478,15 @@ export function HuntView({
             THE TOWERS HAVE FALLEN
           </span>
         </div>
+      )}
+      {!cinematic && <Blackout view={view} />}
+      {!cinematic && <ToastList toasts={toasts} />}
+      {!cinematic && !isMonster && (
+        <SkillCheck
+          view={view}
+          keyName={keyLabel(settings.bindings.skill)}
+          onPress={() => controls.skill()}
+        />
       )}
       {view.cutscene && <CutsceneOverlay t={view.cutscene.t} />}
       <TempleMap

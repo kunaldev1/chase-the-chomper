@@ -1,5 +1,6 @@
 import { useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
+import { ESCAPE_CONFIG as C } from "../../config";
 import type { MatchView } from "../../match";
 import { escapeAudio, hearingGain, stereoPan } from "../audio";
 import type { CameraAngles, Shown } from "./shared";
@@ -44,7 +45,7 @@ export function SoundScape({
       const dx = point.x - listener.x;
       const dz = point.z - listener.z;
       const mine = id === view.you;
-      const loudness = mine ? 0.5 : hearingGain(Math.hypot(dx, dz));
+      const loudness = mine ? 0.5 : hearingGain(Math.hypot(dx, dz), monster ? C.TERROR_RANGE : 28);
       const running = point.speed > 4.6;
       escapeAudio.footstep(
         loudness * (running ? 1.4 : 1),

@@ -84,7 +84,8 @@ export class Room {
       });
       return; // Movement is reported on the next tick.
     }
-    if (type === "item") this.match.useItem(id);
+    if (type === "skill") this.match.skillCheck(id);
+    else if (type === "item") this.match.useItem(id);
     else if (type === "throw") this.match.throwStone(id, Number(data["x"]), Number(data["z"]));
     else if (type === "start") this.match.start(id);
     else if (type === "ability") {

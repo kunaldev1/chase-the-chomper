@@ -167,6 +167,42 @@ class EscapeAudio {
     }
   }
 
+  /** A bright rising chime: coins from a chest or a skill check hit. */
+  chime(notes: number[] = [880, 1320, 1760]): void {
+    const context = this.ready();
+    if (!context || !this.master) return;
+    notes.forEach((freq, i) => {
+      const tone = context.createOscillator();
+      const envelope = context.createGain();
+      const start = context.currentTime + i * 0.07;
+      tone.type = "triangle";
+      tone.frequency.value = freq;
+      envelope.gain.setValueAtTime(0.0001, start);
+      envelope.gain.linearRampToValueAtTime(0.3, start + 0.01);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, start + 0.3);
+      tone.connect(envelope).connect(this.master!);
+      tone.start(start);
+      tone.stop(start + 0.32);
+    });
+  }
+
+  /** A low buzz for a missed skill check. */
+  buzz(): void {
+    const context = this.ready();
+    if (!context || !this.master) return;
+    const tone = context.createOscillator();
+    const envelope = context.createGain();
+    const start = context.currentTime;
+    tone.type = "sawtooth";
+    tone.frequency.value = 110;
+    envelope.gain.setValueAtTime(0.0001, start);
+    envelope.gain.linearRampToValueAtTime(0.35, start + 0.02);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, start + 0.35);
+    tone.connect(envelope).connect(this.master);
+    tone.start(start);
+    tone.stop(start + 0.36);
+  }
+
   /** One-off sounds for doors, chests and stones. */
   effect(kind: Effect, gain = 0.6, pan = 0): void {
     const context = this.ready();

@@ -16,9 +16,13 @@ function Mechanism({
   const ring = useRef<THREE.Mesh>(null);
   const beam = useRef<THREE.Mesh>(null);
   const crystal = useRef<THREE.Mesh>(null);
+  const shaft = useRef<THREE.Mesh>(null);
   const sparks = useRef<THREE.Group>(null);
   const last = useRef(0);
   const working = useRef(0);
+  const hits = useRef(0);
+  const smashed = useRef(0);
+  const red = useRef(new THREE.Color("#ef4444"));
   const amber = useRef(new THREE.Color("#f59e0b"));
   const green = useRef(new THREE.Color("#22c55e"));
 
@@ -30,7 +34,13 @@ function Mechanism({
     const active = working.current > 0;
     const done = progress >= 1;
     const t = state.clock.elapsedTime;
-    const color = done ? green.current : amber.current;
+    // The monster smashed the tower: it flashes red and shakes for a moment.
+    const hitCount = viewRef.current?.towerHits[index] ?? 0;
+    if (hitCount > hits.current) smashed.current = 1;
+    hits.current = hitCount;
+    smashed.current = Math.max(0, smashed.current - dt * 1.2);
+    const color = smashed.current > 0.05 ? red.current : done ? green.current : amber.current;
+    if (shaft.current) shaft.current.position.x = (Math.random() - 0.5) * 0.25 * smashed.current;
 
     if (ring.current) {
       ring.current.rotation.z += dt * (active ? 5 : done ? 0.6 : 1);
@@ -75,7 +85,7 @@ function Mechanism({
         <meshStandardMaterial color="#7d8581" roughness={0.95} />
       </mesh>
       {/* The tower: a stone shaft with a glowing crystal at the top. */}
-      <mesh castShadow receiveShadow position={[0, 2.8, 0]}>
+      <mesh ref={shaft} castShadow receiveShadow position={[0, 2.8, 0]}>
         <cylinderGeometry args={[0.7, 1.05, 5.2, 8]} />
         <meshStandardMaterial color="#8f9692" roughness={0.95} />
       </mesh>

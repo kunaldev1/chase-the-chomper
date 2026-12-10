@@ -223,10 +223,16 @@ export function Figure({
     group.position.set(nextX, 0, nextZ);
     inner.rotation.y = heading;
 
-    // Names only show on nearby players, so the screen stays clear.
+    // Names only show on teammates close by. They never show for the monster, and the monster
+    // sees no names, because a floating label can be read through walls.
     const mine = map.get(view.you);
+    const viewerIsSurvivor = view.players.find((p) => p.id === view.you)?.role === "survivor";
     const closeEnough =
-      !!mine && id !== view.you && Math.hypot(mine.x - nextX, mine.z - nextZ) < 20;
+      !!mine &&
+      viewerIsSurvivor &&
+      player.role === "survivor" &&
+      id !== view.you &&
+      Math.hypot(mine.x - nextX, mine.z - nextZ) < 8;
     if (labelRef.current !== closeEnough) {
       labelRef.current = closeEnough;
       setLabelShown(closeEnough);

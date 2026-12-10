@@ -19,6 +19,7 @@ import { soundEngine } from "@/game/audio/sound";
 import { WorldScene } from "@/game/scene/WorldScene";
 import { GameHUD } from "@/game/ui/GameHUD";
 import { GameOverlays } from "@/game/ui/GameOverlays";
+import { recordSoloRun } from "@/account/store";
 import { cleanRoomCode, getServerUrl } from "@/escape/client/connection";
 import { EscapeScreen } from "@/escape/client/EscapeScreen";
 
@@ -308,6 +309,17 @@ function MonsterChasePage() {
       delete debugWindow.__game;
     };
   }, [engine, handleStart, syncFromEngine]);
+
+  // Each finished solo run adds a little experience to the profile.
+  const wasOver = useRef(false);
+  useEffect(() => {
+    const over = hud.phase === "gameover";
+    if (over && !wasOver.current) {
+      const summary = engine.getRunSummary();
+      if (summary) recordSoloRun(summary.score);
+    }
+    wasOver.current = over;
+  }, [hud.phase, engine]);
 
   // The 3D runner is unmounted meanwhile, which saves battery and frame time on phones.
   if (showEscape && escapeServer) {
