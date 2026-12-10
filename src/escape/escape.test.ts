@@ -585,3 +585,31 @@ describe("tower pressure", () => {
     if (match.chests[0]!.looted) expect(loot?.chest).toBe(0);
   });
 });
+
+describe("room tick loop", () => {
+  it("keeps running through the red sky chase and the ending cutscene", () => {
+    const room = new Room(() => 0);
+    const match = room.match;
+    for (const [i, phase] of (
+      ["lobby", "preparing", "hunting", "doom", "cutscene", "results"] as const
+    ).entries()) {
+      match.phase = phase;
+      expect(room.running).toBe(i >= 1 && i <= 4);
+    }
+  });
+});
+
+describe("red sky chase", () => {
+  it("lets survivors keep moving while the AI monster charges", () => {
+    const { match, monster, survivors } = hunting();
+    run(match, C.HUNT_SECONDS + 0.5);
+    expect(match.phase).toBe("doom");
+    const p = place(survivors[0]!, { x: -4, z: 9 });
+    place(monster, { x: 0, z: -40 });
+    const start = { x: p.x, z: p.z };
+    match.setInput(p.id, { x: 1, z: 0, sprint: false, interact: false });
+    run(match, 0.5);
+    expect(p.x).toBeGreaterThan(start.x + 1);
+    expect(monster.z).toBeGreaterThan(-40);
+  });
+});

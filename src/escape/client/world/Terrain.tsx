@@ -99,13 +99,8 @@ export function Terrain() {
         <planeGeometry args={[240, 200]} />
         <meshStandardMaterial map={grassTexture} roughness={1} />
       </mesh>
-      {STONE_PATCHES.map((p) => (
-        <mesh
-          key={`${p.x},${p.z}`}
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[p.x, 0.03, p.z]}
-          receiveShadow
-        >
+      {STONE_PATCHES.map((p, index) => (
+        <mesh key={index} rotation={[-Math.PI / 2, 0, 0]} position={[p.x, 0.03, p.z]} receiveShadow>
           <planeGeometry args={[p.width, p.depth]} />
           <meshStandardMaterial map={stoneTexture} roughness={0.95} />
         </mesh>

@@ -35,7 +35,9 @@ export class Room {
   }
 
   get running(): boolean {
-    return this.match.phase === "preparing" || this.match.phase === "hunting";
+    // The red-sky chase and the ending cutscene are driven by the same tick loop.
+    const phase = this.match.phase;
+    return phase === "preparing" || phase === "hunting" || phase === "doom" || phase === "cutscene";
   }
 
   open(connection: Connection): void {
