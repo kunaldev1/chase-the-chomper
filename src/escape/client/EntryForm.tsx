@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { getAccount } from "../../account/store";
 import { CODE_LENGTH, cleanRoomCode, createRoomCode } from "./connection";
 import { button, field, panel, primaryButton } from "./styles";
 
@@ -9,7 +10,7 @@ interface EntryFormProps {
 }
 
 export function EntryForm({ initialCode, onEnter, onExit }: EntryFormProps) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => getAccount().name);
   const [code, setCode] = useState(initialCode);
   const hasName = name.trim().length > 0;
 

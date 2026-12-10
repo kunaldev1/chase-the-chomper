@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { Ability } from "../match";
 import type { CameraAngles } from "./world/shared";
-import { KEY_ABILITIES, KEY_CONTROLS, toInput, type Control } from "./input";
+import { actionForKey, isControl, toInput, type Control } from "./input";
+import { getSettings } from "./settings";
 
 /** Tracks held keys and buttons, and sends the movement intention only when it changes. */
 export function useControls(
@@ -9,6 +10,8 @@ export function useControls(
   /** Changes whenever the server has reset inputs, so held controls are sent again. */
   resetKey: string,
   camera: RefObject<CameraAngles>,
+  /** True while a menu is open, so typing in it does not move the character. */
+  blocked: RefObject<boolean>,
 ) {
   const held = useRef(new Set<Control>());
   const lastSent = useRef("");
@@ -43,6 +46,15 @@ export function useControls(
 
   const ability = useCallback((kind: Ability) => send({ type: "ability", ability: kind }), [send]);
 
+  const useItem = useCallback(() => send({ type: "item" }), [send]);
+  const skill = useCallback(() => send({ type: "skill" }), [send]);
+
+  /** Throws in the direction the camera faces. */
+  const throwStone = useCallback(() => {
+    const { yaw } = camera.current;
+    send({ type: "throw", x: -Math.sin(yaw), z: -Math.cos(yaw) });
+  }, [send, camera]);
+
   useEffect(() => {
     lastSent.current = "";
     flush();
@@ -50,13 +62,17 @@ export function useControls(
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (blocked.current) return;
       const pressed = event.type === "keydown";
-      const control = KEY_CONTROLS[event.code];
-      const kind = KEY_ABILITIES[event.code];
-      if (!control && !kind) return;
+      const action = actionForKey(event.code, getSettings().bindings);
+      if (!action || action === "lock") return;
       event.preventDefault();
-      if (control) set(control, pressed);
-      else if (kind && pressed && !event.repeat) ability(kind);
+      if (isControl(action)) set(action, pressed);
+      else if (!pressed || event.repeat) return;
+      else if (action === "throw") throwStone();
+      else if (action === "item") useItem();
+      else if (action === "skill") skill();
+      else ability(action);
     };
     const release = () => {
       held.current.clear();
@@ -70,9 +86,9 @@ export function useControls(
       window.removeEventListener("keyup", onKey);
       window.removeEventListener("blur", release);
     };
-  }, [set, ability, flush]);
+  }, [set, ability, throwStone, useItem, skill, flush, blocked]);
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  return { set, ability, refresh: flush };
+  return { set, ability, throwStone, useItem, skill, refresh: flush };
 }

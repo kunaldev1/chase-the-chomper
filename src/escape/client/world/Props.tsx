@@ -1,8 +1,9 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
-import type * as THREE from "three";
-import { COLLIDERS, TEMPLE_MAP, type Collider } from "../../config";
+import * as THREE from "three";
+import { COLLIDERS, HIDING_SPOTS, TORCH_SPOTS, type Collider } from "../../config";
 import type { MatchView } from "../../match";
+import { Instances, type Item } from "./Instances";
 import { seededRandom } from "./random";
 import type { Shown } from "./shared";
 
@@ -174,87 +175,83 @@ export function Bushes({
 }) {
   return (
     <>
-      {TEMPLE_MAP.hidingSpots.map((spot) => (
+      {HIDING_SPOTS.map((spot) => (
         <Bush key={`${spot.x},${spot.z}`} at={spot} viewRef={viewRef} shown={shown} />
       ))}
     </>
   );
 }
 
-const TORCHES = [
-  { x: -3.6, z: 21.5 },
-  { x: 3.6, z: 21.5 },
-  { x: -5, z: 16 },
-  { x: 5, z: 16 },
-  { x: -11, z: 2 },
-  { x: 11, z: 2 },
-  { x: -11, z: -8 },
-  { x: 11, z: -8 },
-  { x: -23, z: -5 },
-  { x: 23, z: -5 },
-  { x: -29, z: -10 },
-  { x: 29, z: -10 },
-  { x: -5, z: -17 },
-  { x: 5, z: -17 },
-] as const;
 /** Real light is expensive, so only a few lights exist and they move to the torches nearest to you. */
-const LIGHT_COUNT = 4;
+const LIGHT_COUNT = 5;
+const RED_FLAME = "#ff7a1a";
+const BLUE_FLAME = "#4aa8ff";
 
-export function Torches() {
-  const flames = useRef<Array<THREE.Mesh | null>>([]);
+const POLES: Item[] = TORCH_SPOTS.map((t) => ({
+  position: [t.x, 0.9, t.z],
+  scale: [1, 1, 1],
+  color: "#4a3426",
+}));
+const BOWLS: Item[] = TORCH_SPOTS.map((t) => ({
+  position: [t.x, 1.85, t.z],
+  scale: [1, 1, 1],
+  color: t.blue ? "#26324a" : "#2a2a2a",
+}));
+const FLAMES: Item[] = TORCH_SPOTS.map((t) => ({
+  position: [t.x, 2.2, t.z],
+  scale: [1, 1, 1],
+  color: t.blue ? BLUE_FLAME : RED_FLAME,
+}));
+
+/**
+ * Red torches line the walls and the temple; blue ones burn beside the towers.
+ * In a blackout the lights gutter out for a few seconds.
+ */
+export function Torches({ viewRef }: { viewRef: RefObject<MatchView> }) {
   const lights = useRef<Array<THREE.PointLight | null>>([]);
-  const offsets = useMemo(() => TORCHES.map((_, i) => i * 1.7), []);
+  const colors = useMemo(
+    () => ({ red: new THREE.Color("#ff8a3c"), blue: new THREE.Color("#4aa8ff") }),
+    [],
+  );
 
   useFrame((state) => {
     const t = state.clock.elapsedTime;
-    const flicker = (i: number) =>
-      0.85 + Math.sin(t * 11 + offsets[i]!) * 0.1 + Math.sin(t * 23 + i) * 0.05;
-    TORCHES.forEach((_, i) => {
-      const f = flicker(i);
-      flames.current[i]?.scale.set(f, 0.9 + f * 0.3, f);
-    });
+    const dark = (viewRef.current?.blackout ?? 0) > 0 ? 0.12 : 1;
     const { x, z } = state.camera.position;
-    const nearest = TORCHES.map((torch, i) => ({ i, d: Math.hypot(torch.x - x, torch.z - z) }))
+    const nearest = TORCH_SPOTS.map((torch, i) => ({ i, d: Math.hypot(torch.x - x, torch.z - z) }))
       .sort((a, b) => a.d - b.d)
       .slice(0, LIGHT_COUNT);
     nearest.forEach(({ i }, slot) => {
       const light = lights.current[slot];
+      const torch = TORCH_SPOTS[i]!;
       if (!light) return;
-      light.position.set(TORCHES[i]!.x, 2.4, TORCHES[i]!.z);
-      light.intensity = 14 * flicker(i);
+      const flicker = 0.85 + Math.sin(t * 11 + i * 1.7) * 0.1 + Math.sin(t * 23 + i) * 0.05;
+      light.position.set(torch.x, 2.4, torch.z);
+      light.color.copy(torch.blue ? colors.blue : colors.red);
+      light.intensity = 14 * flicker * dark;
     });
   });
 
   return (
     <>
-      {TORCHES.map((torch, i) => (
-        <group key={i} position={[torch.x, 0, torch.z]}>
-          <mesh castShadow position={[0, 0.9, 0]}>
-            <cylinderGeometry args={[0.08, 0.12, 1.8, 6]} />
-            <meshStandardMaterial color="#4a3426" roughness={1} />
-          </mesh>
-          <mesh position={[0, 1.85, 0]}>
-            <cylinderGeometry args={[0.28, 0.14, 0.25, 8]} />
-            <meshStandardMaterial color="#2a2a2a" roughness={0.8} />
-          </mesh>
-          <mesh
-            ref={(el) => {
-              flames.current[i] = el;
-            }}
-            position={[0, 2.2, 0]}
-          >
-            <coneGeometry args={[0.2, 0.6, 7]} />
-            <meshStandardMaterial color="#ffb347" emissive="#ff7a1a" emissiveIntensity={2.5} />
-          </mesh>
-        </group>
-      ))}
+      <Instances items={POLES} castShadow>
+        <cylinderGeometry args={[0.08, 0.12, 1.8, 6]} />
+        <meshStandardMaterial roughness={1} />
+      </Instances>
+      <Instances items={BOWLS}>
+        <cylinderGeometry args={[0.28, 0.14, 0.25, 8]} />
+        <meshStandardMaterial roughness={0.8} />
+      </Instances>
+      <Instances items={FLAMES}>
+        <coneGeometry args={[0.2, 0.6, 7]} />
+        <meshBasicMaterial toneMapped={false} />
+      </Instances>
       {Array.from({ length: LIGHT_COUNT }, (_, slot) => (
         <pointLight
           key={slot}
           ref={(el) => {
             lights.current[slot] = el;
           }}
-          color="#ff9a3c"
           distance={16}
           decay={2}
           intensity={0}

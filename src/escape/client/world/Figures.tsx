@@ -2,10 +2,27 @@ import { useRef, useState, type RefObject } from "react";
 import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import type * as THREE from "three";
+import { CUTSCENE } from "../../config";
 import type { MatchView } from "../../match";
 import type { Shown } from "./shared";
 
 const SURVIVOR_COLORS = ["#38bdf8", "#facc15", "#a78bfa", "#34d399", "#fb7185", "#fb923c"];
+
+/** The axe arm: held forward, raised overhead, then slammed down, following the ending's timing. */
+function axeAngle(t: number | null): number {
+  const rest = -1.1;
+  const high = -2.8;
+  const down = 0.5;
+  if (t === null || t < CUTSCENE.roarUntil) return rest;
+  if (t < CUTSCENE.raiseUntil) {
+    return (
+      rest + (high - rest) * ((t - CUTSCENE.roarUntil) / (CUTSCENE.raiseUntil - CUTSCENE.roarUntil))
+    );
+  }
+  if (t < CUTSCENE.slamAt) return high;
+  const swing = Math.min(1, (t - CUTSCENE.slamAt) / 0.2);
+  return high + (down - high) * swing;
+}
 
 function turnToward(from: number, to: number, amount: number): number {
   let diff = (to - from) % (Math.PI * 2);
@@ -57,9 +74,14 @@ function Survivor({ color, refs }: { color: string; refs: LimbRefs }) {
   );
 }
 
-function Monster({ refs }: { refs: LimbRefs }) {
+function Monster({ refs, aura }: { refs: LimbRefs; aura: RefObject<THREE.Mesh | null> }) {
   return (
     <>
+      {/* A faint red glow around the monster, so it can be seen through the fog. */}
+      <mesh ref={aura} position={[0, 1.4, 0]}>
+        <sphereGeometry args={[1.7, 16, 12]} />
+        <meshBasicMaterial color="#ff2a2a" transparent opacity={0.1} depthWrite={false} />
+      </mesh>
       <mesh castShadow position={[0, 1.4, 0]} rotation={[0.2, 0, 0]}>
         <boxGeometry args={[0.95, 1.1, 0.6]} />
         <meshStandardMaterial color="#3b1450" roughness={0.8} />
@@ -94,6 +116,23 @@ function Monster({ refs }: { refs: LimbRefs }) {
             <boxGeometry args={[0.24, 0.95, 0.24]} />
             <meshStandardMaterial color="#3b1450" roughness={0.8} />
           </mesh>
+          {side > 0 && (
+            <group position={[0, -0.95, 0]}>
+              {/* A huge axe: a long handle with a heavy blade at the far end. */}
+              <mesh castShadow position={[0, -0.7, 0]}>
+                <cylinderGeometry args={[0.07, 0.07, 2.6, 8]} />
+                <meshStandardMaterial color="#4a3426" roughness={0.9} />
+              </mesh>
+              <mesh castShadow position={[0, -1.85, 0.32]}>
+                <boxGeometry args={[0.14, 0.95, 0.85]} />
+                <meshStandardMaterial color="#9ca3af" metalness={0.8} roughness={0.35} />
+              </mesh>
+              <mesh position={[0, -1.85, 0.74]}>
+                <boxGeometry args={[0.05, 0.95, 0.06]} />
+                <meshStandardMaterial color="#e5e7eb" metalness={0.9} roughness={0.2} />
+              </mesh>
+            </group>
+          )}
         </group>
       ))}
       {([-1, 1] as const).map((side) => (
@@ -133,6 +172,7 @@ export function Figure({
   const root = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const bar = useRef<THREE.Mesh>(null);
+  const aura = useRef<THREE.Mesh>(null);
   const refs: LimbRefs = {
     leftArm: useRef<THREE.Group>(null),
     rightArm: useRef<THREE.Group>(null),
@@ -183,28 +223,50 @@ export function Figure({
     group.position.set(nextX, 0, nextZ);
     inner.rotation.y = heading;
 
-    // Names only show on nearby players, so the screen stays clear.
+    // Names only show on teammates close by. They never show for the monster, and the monster
+    // sees no names, because a floating label can be read through walls.
     const mine = map.get(view.you);
+    const viewerIsSurvivor = view.players.find((p) => p.id === view.you)?.role === "survivor";
     const closeEnough =
-      !!mine && id !== view.you && Math.hypot(mine.x - nextX, mine.z - nextZ) < 20;
+      !!mine &&
+      viewerIsSurvivor &&
+      player.role === "survivor" &&
+      id !== view.you &&
+      Math.hypot(mine.x - nextX, mine.z - nextZ) < 8;
     if (labelRef.current !== closeEnough) {
       labelRef.current = closeEnough;
       setLabelShown(closeEnough);
     }
 
-    const downed = player.status === "downed";
+    const cut = view.cutscene;
+    const struck = !!cut && cut.victimId === id && cut.t >= CUTSCENE.slamAt;
+    const downed = player.status === "downed" || struck;
     cycle.current += speed * dt * 1.7;
     const swing = downed ? 0 : Math.sin(cycle.current) * Math.min(1, speed / 3) * 0.9;
     if (refs.leftLeg.current) refs.leftLeg.current.rotation.x = swing;
     if (refs.rightLeg.current) refs.rightLeg.current.rotation.x = -swing;
     if (refs.leftArm.current) refs.leftArm.current.rotation.x = -swing * 0.8;
-    if (refs.rightArm.current) refs.rightArm.current.rotation.x = swing * 0.8;
+    if (refs.rightArm.current) {
+      // The monster holds the axe out in front; in the ending it lifts it high and brings it down.
+      refs.rightArm.current.rotation.x = isMonster
+        ? axeAngle(cut?.t ?? null) + swing * 0.3
+        : swing * 0.8;
+    }
 
     // Downed players lie on the ground, hidden players crouch in the bush.
     const scale = isMonster ? 1.25 : 1;
     inner.scale.set(scale, player.hidden ? scale * 0.55 : scale, scale);
     inner.rotation.x += ((downed ? -1.45 : 0) - inner.rotation.x) * (1 - Math.exp(-10 * dt));
     inner.position.y += ((downed ? 0.35 : 0) - inner.position.y) * (1 - Math.exp(-10 * dt));
+
+    if (aura.current) {
+      const pulse = 1 + Math.sin(performance.now() / 260) * 0.08;
+      aura.current.scale.setScalar(pulse);
+      const material = aura.current.material as THREE.MeshBasicMaterial;
+      // A stunned monster glows blue instead.
+      material.color.set(player.stunned ? "#60a5fa" : "#ff2a2a");
+      material.opacity = player.stunned ? 0.22 : 0.1;
+    }
 
     if (bar.current) {
       bar.current.visible = downed;
@@ -216,7 +278,7 @@ export function Figure({
     <group ref={root} visible={false}>
       <group ref={body}>
         {isMonster ? (
-          <Monster refs={refs} />
+          <Monster refs={refs} aura={aura} />
         ) : (
           <Survivor color={SURVIVOR_COLORS[index % SURVIVOR_COLORS.length]!} refs={refs} />
         )}

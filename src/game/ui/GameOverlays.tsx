@@ -22,6 +22,7 @@ import type {
   UpgradeKind,
 } from "../sim/types";
 import type { PurchaseResult } from "../sim/shop";
+import { ProfileButton } from "../../account/ProfileButton";
 import { InventoryPanel, RecordsPanel, ShopPanel } from "./ProfilePanels";
 
 interface GameOverlaysProps {
@@ -91,6 +92,7 @@ export function GameOverlays(props: GameOverlaysProps) {
 
   return (
     <>
+      {hud.phase === "title" && <ProfileButton />}
       {hud.phase === "title" && (
         <div className="fixed inset-0 z-30 flex flex-col items-center justify-center overflow-y-auto bg-background/55 px-4 py-8 text-center backdrop-blur-[3px] [touch-action:pan-y]">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-primary/40 bg-card px-4 py-1.5 text-sm font-semibold text-torch">

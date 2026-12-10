@@ -16,9 +16,13 @@ function Mechanism({
   const ring = useRef<THREE.Mesh>(null);
   const beam = useRef<THREE.Mesh>(null);
   const crystal = useRef<THREE.Mesh>(null);
+  const shaft = useRef<THREE.Mesh>(null);
   const sparks = useRef<THREE.Group>(null);
   const last = useRef(0);
   const working = useRef(0);
+  const hits = useRef(0);
+  const smashed = useRef(0);
+  const red = useRef(new THREE.Color("#ef4444"));
   const amber = useRef(new THREE.Color("#f59e0b"));
   const green = useRef(new THREE.Color("#22c55e"));
 
@@ -30,7 +34,13 @@ function Mechanism({
     const active = working.current > 0;
     const done = progress >= 1;
     const t = state.clock.elapsedTime;
-    const color = done ? green.current : amber.current;
+    // The monster smashed the tower: it flashes red and shakes for a moment.
+    const hitCount = viewRef.current?.towerHits[index] ?? 0;
+    if (hitCount > hits.current) smashed.current = 1;
+    hits.current = hitCount;
+    smashed.current = Math.max(0, smashed.current - dt * 1.2);
+    const color = smashed.current > 0.05 ? red.current : done ? green.current : amber.current;
+    if (shaft.current) shaft.current.position.x = (Math.random() - 0.5) * 0.25 * smashed.current;
 
     if (ring.current) {
       ring.current.rotation.z += dt * (active ? 5 : done ? 0.6 : 1);
@@ -39,9 +49,9 @@ function Mechanism({
       material.emissiveIntensity = 0.6 + progress * 1.6;
     }
     if (beam.current) {
-      const height = Math.max(0.01, progress * 5);
+      const height = Math.max(0.01, progress * 14);
       beam.current.scale.y = height;
-      beam.current.position.y = 1.2 + height / 2;
+      beam.current.position.y = 6.4 + height / 2;
       const material = beam.current.material as THREE.MeshStandardMaterial;
       material.emissive.copy(color);
       material.emissiveIntensity = 1.5 + (active ? Math.sin(t * 30) * 0.5 : 0);
@@ -49,7 +59,7 @@ function Mechanism({
     }
     if (crystal.current) {
       crystal.current.rotation.y = t * (active ? 4 : 1);
-      crystal.current.position.y = 1.9 + Math.sin(t * 2) * 0.08;
+      crystal.current.position.y = 5.8 + Math.sin(t * 2) * 0.1;
       const material = crystal.current.material as THREE.MeshStandardMaterial;
       material.emissive.copy(color);
     }
@@ -74,20 +84,25 @@ function Mechanism({
         <cylinderGeometry args={[2.4, 2.5, 0.2, 20]} />
         <meshStandardMaterial color="#7d8581" roughness={0.95} />
       </mesh>
-      <mesh castShadow position={[0, 0.7, 0]}>
-        <cylinderGeometry args={[0.55, 0.7, 1.0, 8]} />
+      {/* The tower: a stone shaft with a glowing crystal at the top. */}
+      <mesh ref={shaft} castShadow receiveShadow position={[0, 2.8, 0]}>
+        <cylinderGeometry args={[0.7, 1.05, 5.2, 8]} />
+        <meshStandardMaterial color="#8f9692" roughness={0.95} />
+      </mesh>
+      <mesh castShadow position={[0, 5.55, 0]}>
+        <cylinderGeometry args={[1.0, 0.75, 0.4, 8]} />
         <meshStandardMaterial color="#9aa09b" roughness={0.9} />
       </mesh>
       <mesh ref={ring} position={[0, 0.25, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <torusGeometry args={[1.7, 0.08, 8, 40]} />
         <meshStandardMaterial color="#444" emissive="#f59e0b" emissiveIntensity={0.6} />
       </mesh>
-      <mesh ref={crystal} position={[0, 1.9, 0]}>
-        <octahedronGeometry args={[0.35, 0]} />
+      <mesh ref={crystal} position={[0, 5.8, 0]}>
+        <octahedronGeometry args={[0.55, 0]} />
         <meshStandardMaterial color="#ffffff" emissive="#f59e0b" emissiveIntensity={1.4} />
       </mesh>
-      <mesh ref={beam} position={[0, 1.2, 0]}>
-        <cylinderGeometry args={[0.1, 0.1, 1, 8]} />
+      <mesh ref={beam} position={[0, 6.4, 0]}>
+        <cylinderGeometry args={[0.16, 0.16, 1, 8]} />
         <meshStandardMaterial color="#ffffff" emissive="#f59e0b" transparent opacity={0.7} />
       </mesh>
       <group ref={sparks} visible={false}>

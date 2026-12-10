@@ -1,6 +1,9 @@
+import { useEffect } from "react";
+import { recordEscapeResult } from "../../account/store";
 import { ESCAPE_CONFIG as C } from "../config";
 import type { MatchView } from "../match";
 import { panel, primaryButton } from "./styles";
+import { creditOnce, getWallet } from "./wallet";
 
 interface LobbyProps {
   view: MatchView;
@@ -13,6 +16,34 @@ export function Lobby({ view, code, onStart }: LobbyProps) {
   const finished = view.phase === "results";
   const isHost = view.hostId === view.you;
   const missing = C.MIN_PLAYERS - view.players.length;
+  const me = view.players.find((p) => p.id === view.you);
+  const earned = finished ? (me?.coins ?? 0) : 0;
+  const wallet = finished ? creditOnce(`${code}:${view.round}`, earned) : getWallet();
+  const monster = view.players.find((p) => p.role === "monster");
+
+  // Experience and stats for the profile, counted once per match.
+  useEffect(() => {
+    if (!finished || !me?.role || !view.winner) return;
+    recordEscapeResult({
+      key: `${code}:${view.round}`,
+      role: me.role,
+      won: me.role === "monster" ? view.winner === "monster" : view.winner === "survivors",
+      escaped: me.status === "escaped",
+      coins: me.coins ?? 0,
+      towers: me.towers ?? 0,
+      kills: me.kills ?? 0,
+    });
+  }, [
+    finished,
+    code,
+    view.round,
+    view.winner,
+    me?.role,
+    me?.status,
+    me?.coins,
+    me?.towers,
+    me?.kills,
+  ]);
 
   return (
     <div className={`${panel} space-y-3`}>
@@ -20,6 +51,16 @@ export function Lobby({ view, code, onStart }: LobbyProps) {
         <h2 className="font-display text-2xl font-extrabold text-foreground">
           {view.winner === "survivors" ? "SURVIVORS WIN" : "THE MONSTER WINS"}
         </h2>
+      )}
+      {finished && (
+        <p className="text-sm text-foreground">
+          You earned <strong className="text-amber-300">{earned} coins</strong> · wallet {wallet}
+          {monster && monster.kills !== null && (
+            <span className="block text-muted-foreground">
+              {monster.name} caught {monster.kills} and trapped {monster.trapHits}
+            </span>
+          )}
+        </p>
       )}
       <p className="text-sm text-muted-foreground">Room code. Share it with your friends:</p>
       <p className="select-all font-display text-4xl font-extrabold tracking-[0.3em] text-primary">
@@ -36,6 +77,7 @@ export function Lobby({ view, code, onStart }: LobbyProps) {
             {finished && p.role && (
               <span className="text-muted-foreground">
                 {p.role === "monster" ? "monster" : p.status}
+                {p.coins !== null ? ` · ${p.coins} coins` : ""}
               </span>
             )}
           </li>
