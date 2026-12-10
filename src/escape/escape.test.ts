@@ -598,3 +598,18 @@ describe("room tick loop", () => {
     }
   });
 });
+
+describe("red sky chase", () => {
+  it("lets survivors keep moving while the AI monster charges", () => {
+    const { match, monster, survivors } = hunting();
+    run(match, C.HUNT_SECONDS + 0.5);
+    expect(match.phase).toBe("doom");
+    const p = place(survivors[0]!, { x: -4, z: 9 });
+    place(monster, { x: 0, z: -40 });
+    const start = { x: p.x, z: p.z };
+    match.setInput(p.id, { x: 1, z: 0, sprint: false, interact: false });
+    run(match, 0.5);
+    expect(p.x).toBeGreaterThan(start.x + 1);
+    expect(monster.z).toBeGreaterThan(-40);
+  });
+});
