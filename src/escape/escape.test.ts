@@ -585,3 +585,16 @@ describe("tower pressure", () => {
     if (match.chests[0]!.looted) expect(loot?.chest).toBe(0);
   });
 });
+
+describe("room tick loop", () => {
+  it("keeps running through the red sky chase and the ending cutscene", () => {
+    const room = new Room(() => 0);
+    const match = room.match;
+    for (const [i, phase] of (
+      ["lobby", "preparing", "hunting", "doom", "cutscene", "results"] as const
+    ).entries()) {
+      match.phase = phase;
+      expect(room.running).toBe(i >= 1 && i <= 4);
+    }
+  });
+});
