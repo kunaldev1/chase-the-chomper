@@ -19,7 +19,9 @@ describe("server address", () => {
     expect(resolveServerUrl("https://x.workers.dev/", false, "site")).toBe("wss://x.workers.dev");
     expect(resolveServerUrl(undefined, true, "192.168.1.5")).toBe("ws://192.168.1.5:8787");
     expect(resolveServerUrl(undefined, true, "localhost")).toBe("ws://127.0.0.1:8787");
-    expect(resolveServerUrl("", false, "site")).toBeNull();
+    expect(resolveServerUrl("", false, "site")).toBe(
+      "wss://chomper-escape.kunal-chomper.workers.dev",
+    );
   });
 });
 
