@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { QualityControl } from "@/components/QualityControl";
 import { button } from "./styles";
 import {
   ACTIONS,
@@ -42,6 +43,10 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           <button type="button" className={button} onClick={onClose}>
             Close
           </button>
+        </div>
+
+        <div className="mb-4">
+          <QualityControl />
         </div>
 
         <h3 className="mb-1 font-semibold">Keys</h3>

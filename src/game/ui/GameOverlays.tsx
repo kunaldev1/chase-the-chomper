@@ -22,6 +22,7 @@ import type {
   UpgradeKind,
 } from "../sim/types";
 import type { PurchaseResult } from "../sim/shop";
+import { QualityControl } from "@/components/QualityControl";
 import { ProfileButton } from "../../account/ProfileButton";
 import { InventoryPanel, RecordsPanel, ShopPanel } from "./ProfilePanels";
 
@@ -343,6 +344,7 @@ export function GameOverlays(props: GameOverlaysProps) {
                   </button>
                 </div>
               ))}
+              <QualityControl />
             </div>
           </div>
         </div>

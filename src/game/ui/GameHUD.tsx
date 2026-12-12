@@ -195,8 +195,15 @@ export function GameHUD({
       )}
 
       {hud.phase === "capturing" && (
+        <CaptureOverlay progress={hud.captureProgress} soft={reduceJumpscare} />
+      )}
+
+      {hud.phase === "capturing" && (
         <div className="relative z-10 my-auto text-center">
-          <p className="font-display text-3xl font-extrabold tracking-widest text-danger drop-shadow sm:text-5xl">
+          <p
+            className="font-display text-3xl font-extrabold tracking-widest text-danger drop-shadow sm:text-5xl"
+            style={{ animation: "capture-title 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both" }}
+          >
             CAPTURED!
           </p>
           <p className="mt-2 text-xs font-semibold uppercase tracking-widest text-foreground">
@@ -286,5 +293,54 @@ export function GameHUD({
         </>
       )}
     </div>
+  );
+}
+
+/** Claw slashes and a white flash at the strike, then a slow fade to dark as the game over screen arrives. */
+function CaptureOverlay({ progress, soft }: { progress: number; soft: boolean }) {
+  const struck = progress >= 0.36;
+  const sinceStrike = Math.max(0, progress - 0.36);
+  const flash = struck ? Math.max(0, 1 - sinceStrike / 0.08) * (soft ? 0.25 : 0.85) : 0;
+  const dark = Math.max(0, (progress - 0.72) / 0.28) * 0.75;
+  return (
+    <>
+      {struck && !soft && (
+        <svg
+          className="pointer-events-none fixed inset-0 z-10 h-full w-full"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {[
+            [18, 8, 46, 82],
+            [38, 4, 66, 90],
+            [58, 10, 86, 78],
+          ].map(([x1, y1, x2, y2], i) => (
+            <line
+              key={i}
+              x1={x1}
+              y1={y1}
+              x2={x2}
+              y2={y2}
+              stroke="#b91c1c"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              pathLength={100}
+              style={{ animation: `claw-slash 0.22s ease-out ${i * 0.05}s both` }}
+            />
+          ))}
+        </svg>
+      )}
+      <div
+        className="pointer-events-none fixed inset-0 bg-white"
+        style={{ opacity: flash }}
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none fixed inset-0 bg-black"
+        style={{ opacity: dark }}
+        aria-hidden="true"
+      />
+    </>
   );
 }

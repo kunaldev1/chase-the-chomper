@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer, PerformanceMonitor } from "@react-three/drei";
+import { reportSlow, useQuality } from "@/lib/quality";
 import * as THREE from "three";
 import { MonsterChaseEngine, getMonsterThreat } from "../sim/engine";
 import {
@@ -17,6 +18,7 @@ import { getCameraShakeAmplitude } from "./camera";
 import { createRuinStoneTexture, createTempleFloorTexture } from "./textures";
 import { PlayerMesh } from "./PlayerMesh";
 import { MonsterMesh } from "./MonsterMesh";
+import { CaptureBurst } from "./CaptureBurst";
 
 const POWERUP_COLORS: Record<PowerupKind, string> = {
   invincibility: "#f5c542",
@@ -282,6 +284,7 @@ function DriftingEmbers() {
 
 function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProps) {
   const { camera } = useThree();
+  const { profile } = useQuality();
   const [, setRenderTick] = useState(0);
   const hudAccumRef = useRef(0);
   const readyFiredRef = useRef(false);
@@ -324,14 +327,29 @@ function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProp
     const shake = getCameraShakeAmplitude(rawShake, settings.reduceShake);
     const sx = shake > 0 ? (Math.random() - 0.5) * shake * 0.6 : 0;
     const sy = shake > 0 ? (Math.random() - 0.5) * shake * 0.45 : 0;
-    const targetCamX = engine.playerX * 0.55 + sx;
-    const targetCamY = 4.35 + engine.playerY * 0.35 + sy;
-    const targetCamZ = engine.phase === "capturing" ? 5.6 : 7.6;
+    // While the monster strikes, the camera swings to the side and low, punches in on impact and tilts.
+    const capturing = engine.phase === "capturing" || engine.phase === "gameover";
+    const strike = capturing ? Math.min(1, engine.captureTimer / GAME_CONFIG.CAPTURE_DURATION) : 0;
+    const swing = settings.reduceJumpscare ? 0.35 : 1;
+    const ease = strike * strike * (3 - 2 * strike);
+    const impact = capturing ? Math.max(0, 1 - Math.abs(strike - 0.38) / 0.22) * swing : 0;
+    const targetCamX = engine.playerX * 0.55 + sx + ease * 2.2 * swing;
+    const targetCamY = (capturing ? 4.35 - ease * 1.9 * swing : 4.35) + engine.playerY * 0.35 + sy;
+    const targetCamZ = capturing ? 7.6 - ease * 3.4 * swing : 7.6;
+    const targetFov = 56 - impact * 9;
 
     camera.position.x += (targetCamX - camera.position.x) * (1 - Math.exp(-8 * dt));
     camera.position.y += (targetCamY - camera.position.y) * (1 - Math.exp(-8 * dt));
     camera.position.z += (targetCamZ - camera.position.z) * (1 - Math.exp(-6 * dt));
-    camera.lookAt(engine.playerX * 0.35, 1.35 + engine.playerY * 0.2, -9);
+    // Look from the runner towards the monster as it closes in.
+    const lookZ = -9 + ease * 9.5;
+    camera.lookAt(engine.playerX * 0.35, 1.35 + engine.playerY * 0.2 - ease * 0.3, lookZ);
+    if (capturing) camera.rotateZ(ease * 0.12 * swing);
+    const perspective = camera as THREE.PerspectiveCamera;
+    if (Math.abs(perspective.fov - targetFov) > 0.05) {
+      perspective.fov += (targetFov - perspective.fov) * (1 - Math.exp(-14 * dt));
+      perspective.updateProjectionMatrix();
+    }
 
     // Sync entity list & HUD at ~15Hz (keeps React light while entities move smoothly)
     hudAccumRef.current += dt;
@@ -353,33 +371,40 @@ function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProp
       <fogExp2 attach="fog" args={["#0b111c", 0.017]} />
 
       {/* Local IBL Environment (no external CDN HDR) */}
-      <Environment>
-        <Lightformer intensity={1.8} color="#93c5fd" position={[0, 12, -10]} scale={[24, 12, 1]} />
-        <Lightformer
-          intensity={1.1}
-          color="#f59e0b"
-          position={[-8, 3, -5]}
-          rotation-y={Math.PI / 2}
-          scale={[16, 4, 1]}
-        />
-        <Lightformer
-          intensity={1.1}
-          color="#f59e0b"
-          position={[8, 3, -5]}
-          rotation-y={-Math.PI / 2}
-          scale={[16, 4, 1]}
-        />
-      </Environment>
+      {profile.environment && (
+        <Environment>
+          <Lightformer
+            intensity={1.8}
+            color="#93c5fd"
+            position={[0, 12, -10]}
+            scale={[24, 12, 1]}
+          />
+          <Lightformer
+            intensity={1.1}
+            color="#f59e0b"
+            position={[-8, 3, -5]}
+            rotation-y={Math.PI / 2}
+            scale={[16, 4, 1]}
+          />
+          <Lightformer
+            intensity={1.1}
+            color="#f59e0b"
+            position={[8, 3, -5]}
+            rotation-y={-Math.PI / 2}
+            scale={[16, 4, 1]}
+          />
+        </Environment>
+      )}
 
       {/* Moonlight + subtle ambient fill */}
       <ambientLight intensity={0.45} color="#7c96b8" />
       <directionalLight
-        castShadow
+        castShadow={profile.shadows}
         position={[10, 18, 8]}
         intensity={1.55}
         color="#b8d4f4"
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        shadow-mapSize-width={profile.shadowMap}
+        shadow-mapSize-height={profile.shadowMap}
       />
 
       {/* Glowing Moon in the night sky */}
@@ -391,6 +416,7 @@ function SceneContent({ engine, settings, onHudSync, onReady }: SceneContentProp
       <TempleTrack engine={engine} floorTex={floorTex} wallTex={wallTex} />
       <PlayerMesh engine={engine} />
       <MonsterMesh engine={engine} reduceJumpscare={settings.reduceJumpscare} />
+      <CaptureBurst engine={engine} reduceJumpscare={settings.reduceJumpscare} />
       <DriftingEmbers />
 
       {/* Obstacles */}
@@ -449,18 +475,19 @@ export interface WorldSceneProps {
 }
 
 export function WorldScene({ engine, settings, onHudSync, onReady }: WorldSceneProps) {
-  // Starts sharp, and drops to a lower resolution if the device cannot keep up.
-  const [lowResolution, setLowResolution] = useState(false);
+  // Quality starts from the saved choice (or a guess for this device) and Auto lowers it if the game stutters.
+  const { level, profile } = useQuality();
 
   return (
     <Canvas
-      shadows
-      dpr={lowResolution ? 1 : [1, 1.75]}
+      key={level}
+      shadows={profile.shadows}
+      dpr={profile.dpr}
       camera={{ position: [0, 4.35, 7.6], fov: 56, near: 0.2, far: 160 }}
-      gl={{ antialias: true, powerPreference: "high-performance" }}
+      gl={{ antialias: profile.antialias, powerPreference: "high-performance" }}
       className="h-full w-full"
     >
-      <PerformanceMonitor onDecline={() => setLowResolution(true)} />
+      <PerformanceMonitor onDecline={reportSlow} />
       <SceneContent engine={engine} settings={settings} onHudSync={onHudSync} onReady={onReady} />
     </Canvas>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { useQuality } from "@/lib/quality";
 import { BUILDINGS, ESCAPE_CONFIG as C, TEMPLE_MAP } from "../../config";
 import { Instances, type Item } from "./Instances";
 import { seededRandom } from "./random";
@@ -20,10 +21,10 @@ const inStone = (x: number, z: number, margin: number) =>
     (p) => Math.abs(x - p.x) < p.width / 2 + margin && Math.abs(z - p.z) < p.depth / 2 + margin,
   );
 
-function buildGrass(): Item[] {
+function buildGrass(detail: number): Item[] {
   const random = seededRandom(5);
   const items: Item[] = [];
-  while (items.length < 12000) {
+  while (items.length < Math.round(12000 * detail)) {
     const x = (random() - 0.5) * C.MAP_HALF_WIDTH * 2;
     const z = (random() - 0.5) * C.MAP_HALF_DEPTH * 2;
     if (inStone(x, z, 0.3)) continue;
@@ -82,7 +83,8 @@ function buildWalls(): Item[] {
 export function Terrain() {
   const grassTexture = useMemo(makeGrassTexture, []);
   const stoneTexture = useMemo(makeStoneTexture, []);
-  const grass = useMemo(buildGrass, []);
+  const { profile } = useQuality();
+  const grass = useMemo(() => buildGrass(profile.detail), [profile.detail]);
   const walls = useMemo(buildWalls, []);
 
   useEffect(
