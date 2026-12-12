@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { PerformanceMonitor } from "@react-three/drei";
+import { reportSlow, useQuality } from "@/lib/quality";
 import { CUTSCENE, TEMPLE_MAP } from "../../config";
 import type { MatchView } from "../../match";
 import { Figure } from "./Figures";
@@ -119,7 +120,8 @@ function FirstPersonCamera({
 }
 
 /** Moonlight that travels with the camera, so shadows stay sharp wherever you are on the big map. */
-function MoonLight({ lowResolution, blend }: { lowResolution: boolean; blend: RefObject<number> }) {
+function MoonLight({ blend }: { blend: RefObject<number> }) {
+  const { profile } = useQuality();
   const light = useRef<THREE.DirectionalLight>(null);
   const scene = useThree((state) => state.scene);
   useEffect(() => {
@@ -138,11 +140,11 @@ function MoonLight({ lowResolution, blend }: { lowResolution: boolean; blend: Re
     current.target.position.set(camera.position.x, 0, camera.position.z);
     current.position.set(camera.position.x - 16, 28, camera.position.z - 10);
   });
-  const size = lowResolution ? 512 : 1024;
+  const size = profile.shadowMap;
   return (
     <directionalLight
       ref={light}
-      castShadow
+      castShadow={profile.shadows}
       intensity={1.5}
       color="#bcd2ff"
       shadow-mapSize={[size, size]}
@@ -161,20 +163,22 @@ export function World3D({ view, angles }: { view: MatchView; angles: RefObject<C
   const viewRef = useRef(view);
   viewRef.current = view;
   const shown = useRef(new Map<string, Shown>());
-  const [lowResolution, setLowResolution] = useState(false);
+  const { level, profile } = useQuality();
   const doomBlend = useRef(0);
 
   return (
     <Canvas
-      shadows
-      dpr={lowResolution ? 1 : [1, 1.5]}
+      // A new level rebuilds the canvas, because shadows and anti-aliasing are fixed when it is created.
+      key={level}
+      shadows={profile.shadows}
+      dpr={profile.dpr}
       camera={{ position: [0, 1.65, 31], fov: 70, near: 0.1, far: 260 }}
-      gl={{ antialias: true, powerPreference: "high-performance" }}
+      gl={{ antialias: profile.antialias, powerPreference: "high-performance" }}
       className="h-full w-full"
     >
-      <PerformanceMonitor onDecline={() => setLowResolution(true)} />
+      <PerformanceMonitor onDecline={reportSlow} />
       <Sky viewRef={viewRef} blend={doomBlend} />
-      <MoonLight lowResolution={lowResolution} blend={doomBlend} />
+      <MoonLight blend={doomBlend} />
 
       <Terrain />
       <SolidProps />

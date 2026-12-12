@@ -1,6 +1,7 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { useQuality } from "@/lib/quality";
 import { COLLIDERS, HIDING_SPOTS, TORCH_SPOTS, type Collider } from "../../config";
 import type { MatchView } from "../../match";
 import { Instances, type Item } from "./Instances";
@@ -183,7 +184,6 @@ export function Bushes({
 }
 
 /** Real light is expensive, so only a few lights exist and they move to the torches nearest to you. */
-const LIGHT_COUNT = 5;
 const RED_FLAME = "#ff7a1a";
 const BLUE_FLAME = "#4aa8ff";
 
@@ -209,6 +209,8 @@ const FLAMES: Item[] = TORCH_SPOTS.map((t) => ({
  */
 export function Torches({ viewRef }: { viewRef: RefObject<MatchView> }) {
   const lights = useRef<Array<THREE.PointLight | null>>([]);
+  const { profile } = useQuality();
+  const lightCount = profile.torchLights;
   const colors = useMemo(
     () => ({ red: new THREE.Color("#ff8a3c"), blue: new THREE.Color("#4aa8ff") }),
     [],
@@ -220,7 +222,7 @@ export function Torches({ viewRef }: { viewRef: RefObject<MatchView> }) {
     const { x, z } = state.camera.position;
     const nearest = TORCH_SPOTS.map((torch, i) => ({ i, d: Math.hypot(torch.x - x, torch.z - z) }))
       .sort((a, b) => a.d - b.d)
-      .slice(0, LIGHT_COUNT);
+      .slice(0, lightCount);
     nearest.forEach(({ i }, slot) => {
       const light = lights.current[slot];
       const torch = TORCH_SPOTS[i]!;
@@ -246,7 +248,7 @@ export function Torches({ viewRef }: { viewRef: RefObject<MatchView> }) {
         <coneGeometry args={[0.2, 0.6, 7]} />
         <meshBasicMaterial toneMapped={false} />
       </Instances>
-      {Array.from({ length: LIGHT_COUNT }, (_, slot) => (
+      {Array.from({ length: lightCount }, (_, slot) => (
         <pointLight
           key={slot}
           ref={(el) => {

@@ -100,8 +100,8 @@
   --input: oklch(0.26 0.03 245);
   --ring: oklch(0.74 0.17 58);
   --torch: oklch(0.76 0.18 58);
-  --danger: oklch(0.60 0.23 25);
-  --safe: oklch(0.70 0.16 155);
+  --danger: oklch(0.6 0.23 25);
+  --safe: oklch(0.7 0.16 155);
   --warning: oklch(0.78 0.17 82);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
@@ -175,10 +175,45 @@
 }
 
 @keyframes pulse-danger {
-  0%, 100% { opacity: 0.45; }
-  50% { opacity: 0.92; }
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.92;
+  }
 }
 
 .animate-danger-pulse {
   animation: pulse-danger 0.85s ease-in-out infinite;
+}
+
+@keyframes claw-slash {
+  from {
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    opacity: 1;
+  }
+  to {
+    stroke-dasharray: 100;
+    stroke-dashoffset: 0;
+    opacity: 0.9;
+  }
+}
+
+@keyframes capture-title {
+  from {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [style*="capture-title"] {
+    animation: none !important;
+  }
 }

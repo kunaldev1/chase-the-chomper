@@ -21,6 +21,7 @@ import { GameHUD } from "@/game/ui/GameHUD";
 import { GameOverlays } from "@/game/ui/GameOverlays";
 import { recordSoloRun } from "@/account/store";
 import { cleanRoomCode, getServerUrl } from "@/escape/client/connection";
+import { FpsMeter } from "@/components/FpsMeter";
 import { EscapeScreen } from "@/escape/client/EscapeScreen";
 
 export const Route = createFileRoute("/")({
@@ -324,14 +325,17 @@ function MonsterChasePage() {
   // The 3D runner is unmounted meanwhile, which saves battery and frame time on phones.
   if (showEscape && escapeServer) {
     return (
-      <EscapeScreen
-        serverUrl={escapeServer}
-        initialCode={invitedCode}
-        onExit={() => {
-          setSceneReady(false);
-          setShowEscape(false);
-        }}
-      />
+      <>
+        <EscapeScreen
+          serverUrl={escapeServer}
+          initialCode={invitedCode}
+          onExit={() => {
+            setSceneReady(false);
+            setShowEscape(false);
+          }}
+        />
+        <FpsMeter />
+      </>
     );
   }
 
@@ -342,6 +346,7 @@ function MonsterChasePage() {
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
     >
+      <FpsMeter />
       <WorldScene
         engine={engine}
         settings={settings}
